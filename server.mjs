@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EDITOR_FILE = path.join(HERE, 'editor', 'canvi.html');
 const ROOT = process.env.CANVI_DIR || path.join(os.homedir(), 'Canvi');
@@ -74,6 +74,7 @@ function localImageToData(src) {
 function normalizeElement(el, taken) {
   if (!el || typeof el !== 'object' || !el.type) throw new Error('Every element needs a "type" (shape, text, line, image, graphic, draw, table, chart).');
   const o = { x: 0, y: 0, w: 200, h: 100, rot: 0, opacity: 1, locked: false, hidden: false, gid: '', ...el };
+  if (o.type === 'graphic' && el.h == null) o.h = o.w; // icons keep their aspect ratio; the render adjusts h to the icon's own proportions
   if (!o.id || taken.has(o.id)) o.id = uid();
   if (o.type === 'image' && typeof o.src === 'string' && o.src && !/^(https?:|data:)/i.test(o.src)) o.src = localImageToData(o.src);
   taken.add(o.id); return o;
@@ -218,19 +219,24 @@ const serialized = fn => { const run = queue.then(fn, fn); queue = run.catch(() 
 
 const RENDER_FN = `async (d, opts) => {
   d.pages.forEach(pg => pg.elements.forEach(el => { if (el.type === 'graphic' && !el.path && el.icon) { const g = GRAPHICS.find(x => x[0].toLowerCase() === String(el.icon).toLowerCase()); if (g) el.path = g[1]; } }));
+  const iconErrors = {}, svgs = {};
+  await Promise.all(d.pages.flatMap(pg => pg.elements.filter(el => el.type === 'graphic' && !el.svg && !el.path && String(el.icon || '').includes(':'))
+    .map(el => fetchIconify(el.icon).then(r => { Object.assign(el, r); if (!el.h || el.h === el.w) el.h = Math.round(el.w * r.svgH / r.svgW); svgs[el.id] = { ...r, h: el.h }; }, e => { iconErrors[el.id] = e.message; }))));
   migrate(d); doc = d; pageIdx = 0; sel = []; editing = null;
   const jobs = [];
+  const loadImg = src => new Promise(res => { let im = imgCache.get(src); if (!im) { im = new Image(); imgCache.set(src, im); im.src = src; } if (im.complete) res(); else { im.addEventListener('load', res); im.addEventListener('error', res); } });
   d.pages.forEach(pg => pg.elements.forEach(el => {
-    if (el.font) { const w = el.weight || 400; jobs.push(document.fonts.load((el.italic ? 'italic ' : '') + w + ' 20px "' + el.font + '"', String(el.text || '') || 'a')); if (el.type === 'table') jobs.push(document.fonts.load('700 20px "' + el.font + '"', 'a')); }
-    if (el.type === 'image' && el.src) jobs.push(new Promise(res => { let im = imgCache.get(el.src); if (!im) { im = new Image(); imgCache.set(el.src, im); im.src = el.src; } if (im.complete) res(); else { im.addEventListener('load', res); im.addEventListener('error', res); } }));
+    if (el.font) { const w = el.weight || 400; jobs.push(fontReady(el.font, w, el.italic, String(el.text || '') || 'a')); if (el.type === 'table') jobs.push(fontReady(el.font, 700)); }
+    if (el.type === 'image' && el.src) jobs.push(loadImg(el.src));
+    if (el.type === 'graphic' && el.svg) jobs.push(loadImg(iconSrc(el)));
   }));
   await Promise.all(jobs.map(p => Promise.resolve(p).catch(() => {})));
   await document.fonts.ready;
   const idx = opts.pages === 'all' ? d.pages.map((_, i) => i) : [opts.pages];
   const urls = idx.map(i => pageToDataUrl(d.pages[i], opts.scale, opts.fmt));
-  const heights = {}, paths = {};
-  d.pages.forEach(pg => pg.elements.forEach(el => { if (el.type === 'text') heights[el.id] = Math.round(el.h); if (el.type === 'graphic' && el.icon) paths[el.id] = el.path; }));
-  return { urls, heights, paths, pageIndexes: idx };
+  const heights = {}, paths = {}, loaded = new Set([...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replace(/["']/g, ''))), missingFonts = [...new Set(d.pages.flatMap(pg => pg.elements.filter(el => el.font && !loaded.has(el.font)).map(el => el.font)))];
+  d.pages.forEach(pg => pg.elements.forEach(el => { if (el.type === 'text') heights[el.id] = Math.round(el.h); if (el.type === 'graphic' && el.icon && !el.svg) paths[el.id] = el.path; }));
+  return { urls, heights, paths, svgs, iconErrors, missingFonts, pageIndexes: idx };
 }`;
 
 /** Renders a design. Returns data URLs plus the measured height of each text box (text height is automatic). */
@@ -241,9 +247,13 @@ function render(doc, { scale = 1, pages = 'all', fmt = 'png' } = {}) {
     return evalIn(t.sessionId, `(${RENDER_FN})(${JSON.stringify(copy)}, ${JSON.stringify({ scale, pages, fmt })})`);
   });
 }
+const renderNotes = new WeakMap();
 function applyMeasured(doc, r) {
-  for (const { el } of allElements(doc)) { if (r.heights[el.id] != null) el.h = r.heights[el.id]; if (r.paths[el.id] && !el.path) el.path = r.paths[el.id]; }
+  for (const { el } of allElements(doc)) { if (r.heights[el.id] != null) el.h = r.heights[el.id]; if (r.paths[el.id] && !el.path) el.path = r.paths[el.id]; if (r.svgs?.[el.id] && !el.svg) Object.assign(el, r.svgs[el.id]); }
+  const warn = [...Object.entries(r.iconErrors || {}).map(([id, m]) => `icon ${id}: ${m}`), ...(r.missingFonts || []).map(f => `font "${f}" did not load (not in Google Fonts/Fontsource, or no internet); a fallback font was used. Use search_assets kind=fonts.`)];
+  renderNotes.set(doc, warn.length ? `\nWarnings:\n- ${warn.join('\n- ')}` : '');
 }
+const notesOf = doc => renderNotes.get(doc) || '';
 const dataB64 = u => u.slice(u.indexOf(',') + 1);
 const previewScale = d => Math.min(1, 900 / Math.max(d.w, d.h));
 
@@ -344,7 +354,7 @@ const TOOLS = [
       const t = await getRenderer();
       const s = await serialized(() => evalIn(t.sessionId, `({ defaults: DEFAULTS, presets: PRESETS, fonts: FONTS, shapes: SHAPES.map(s => s[0]), icons: GRAPHICS.map(g => g[0]), textEffects: FX_KINDS.map(f => f[0]), templates: TEMPLATES.map(t => ({ id: t.id, name: t.name, category: t.cat, width: t.w, height: t.h })), visuals: Object.fromEntries(Object.entries(VISUAL_KINDS).map(([k, v]) => [k, { name: v.name, items: v.min + '-' + v.max, use: v.hint }])), visualThemes: Object.fromEntries(Object.entries(VTHEMES).map(([k, v]) => [k, { name: v.name, headFont: v.head, bodyFont: v.body, accent: v.accent, accent2: v.accent2, background: v.bg, ink: v.ink }])) })`));
       return [text(`Design = {name, w, h, palette:[hex...], pages:[{bg, title?, elements:[...]}]}. Elements are drawn in array order (last = on top). Common element props: id (optional, give readable ids like "title" so you can edit them later), type, x, y, w, h, rot (degrees), opacity (0-1), locked, hidden.
-Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, heart, arrowblock, plus, parallelogram, semicircle, bubble, arch, blob; "fill" and "color" accept a hex string or a gradient object; optional "text" inside the shape), text (text, font, size, weight, italic, align, color, lineHeight, letterSpacing, fx, fill = background box, h is ignored), line, image (src = https URL, data: URL or the path of a local png/jpg/webp/gif/svg file, which is embedded), graphic (icon: one of the icon names, fill), table (rows, cols, cells[row][col]; style: grid|clean|booktabs, colW:[relative widths], align:[left|right|center per column], long cell text wraps and numeric columns right-align), chart (kind: column|bar|line|area|pie|donut, data:[{label,value}], colors, title, highlight: label or index of the one mark to emphasise while the others turn gray, decimals, unit such as ' %', locale default 'es' so 7.3 prints as 7,3, centerText/centerSub inside a donut), draw (free hand). For schemes, processes, comparisons and timelines do not draw boxes by hand: call add_visual, which lays out ready-made editable diagrams (see the visuals and visualThemes below). Before delivering a deck call audit_design. Fonts are Google Fonts loaded from the internet. Use the defaults below for the full property list of each type.`),
+Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, heart, arrowblock, plus, parallelogram, semicircle, bubble, arch, blob; "fill" and "color" accept a hex string or a gradient object; optional "text" inside the shape), text (text, font, size, weight, italic, align, color, lineHeight, letterSpacing, fx, fill = background box, h is ignored), line, image (src = https URL, data: URL or the path of a local png/jpg/webp/gif/svg file, which is embedded), graphic (icon: one of the built-in icon names below, or any Iconify icon as "prefix:name" such as "lucide:microscope" or "healthicons:dna" found with search_assets; fill colours it; give w and the height follows the icon), table (rows, cols, cells[row][col]; style: grid|clean|booktabs, colW:[relative widths], align:[left|right|center per column], long cell text wraps and numeric columns right-align), chart (kind: column|bar|line|area|pie|donut, data:[{label,value}], colors, title, highlight: label or index of the one mark to emphasise while the others turn gray, decimals, unit such as ' %', locale default 'es' so 7.3 prints as 7,3, centerText/centerSub inside a donut), draw (free hand). For schemes, processes, comparisons and timelines do not draw boxes by hand: call add_visual, which lays out ready-made editable diagrams (see the visuals and visualThemes below). Before delivering a deck call audit_design. Fonts: the list below loads at once; any other Google Fonts or Fontsource family also works by its exact name (find it with search_assets kind=fonts), loaded from the internet on first use. Use the defaults below for the full property list of each type.`),
         json(s)];
     },
   },
@@ -373,7 +383,7 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
       doc = normalizeDoc(doc);
       const id = newId(doc.name), url = await previewOf(doc);
       await writeDesign(id, doc);
-      return [text(`Created "${doc.name}" (${doc.w}x${doc.h}, ${doc.pages.length} page(s)).\nid: ${id}\neditor: ${editorUrl(id)}\nText heights measured on render (use them to check overlaps): ${JSON.stringify(Object.fromEntries(allElements(doc).filter(x => x.el.type === 'text').map(x => [x.el.id, Math.round(x.el.h)])))}`), image(url)];
+      return [text(`Created "${doc.name}" (${doc.w}x${doc.h}, ${doc.pages.length} page(s)).\nid: ${id}\neditor: ${editorUrl(id)}\nText heights measured on render (use them to check overlaps): ${JSON.stringify(Object.fromEntries(allElements(doc).filter(x => x.el.type === 'text').map(x => [x.el.id, Math.round(x.el.h)])))}${notesOf(doc)}`), image(url)];
     },
   },
   {
@@ -398,7 +408,7 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
       const notes = applyOps(doc, a.operations);
       const next = normalizeDoc(doc), url = await previewOf(next, a.preview_page || 0);
       await writeDesign(a.id, next);
-      return [text(`${notes.join('\n')}\nSaved. editor: ${editorUrl(a.id)}`), image(url)];
+      return [text(`${notes.join('\n')}\nSaved. editor: ${editorUrl(a.id)}${notesOf(next)}`), image(url)];
     },
   },
   {
@@ -434,14 +444,14 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
       const spec = { ...a }; delete spec.id; delete spec.page; delete spec.name;
       const slim = { name: doc.name, w: doc.w, h: doc.h, palette: doc.palette || [], pages: doc.pages.map((pg, i) => ({ bg: pg.bg, elements: i === pi ? pg.elements.filter(e => e.type !== 'image') : [] })) };
       const t = await getRenderer();
-      const built = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(slim)}; migrate(d); doc = d; pageIdx = ${pi}; sel = []; const spec = ${JSON.stringify(spec)}; const T = vTheme(spec.theme); await Promise.all([T.head, T.body].flatMap(f => [400, 600, 700].map(w => document.fonts.load(w + ' 24px "' + f + '"')))).catch(() => {}); await document.fonts.ready; const r = buildVisual(spec); return { kind: r.kind, elements: r.elements, box: r.box }; })()`));
+      const built = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(slim)}; migrate(d); doc = d; pageIdx = ${pi}; sel = []; const spec = ${JSON.stringify(spec)}; const T = vTheme(spec.theme); await Promise.all([T.head, T.body].flatMap(f => [400, 600, 700].map(w => fontReady(f, w)))); await document.fonts.ready; const r = buildVisual(spec); return { kind: r.kind, elements: r.elements, box: r.box }; })()`));
       let prefix = String(a.name || built.kind).replace(/[^a-z0-9-]/gi, '') || 'visual';
       const used = allElements(doc).map(x => x.el.id); if (used.some(id => id.startsWith(prefix + '-'))) { let n = 2; while (used.some(id => id.startsWith(prefix + '-' + n + '-'))) n++; prefix = prefix + '-' + n; }
       built.elements.forEach((e, i) => { e.id = `${prefix}-${i + 1}`; });
       const notes = applyOps(doc, built.elements.map(element => ({ op: 'add_element', page: pi, element })));
       const next = normalizeDoc(doc), url = await previewOf(next, pi);
       await writeDesign(a.id, next);
-      return [text(`Added "${built.kind}" (${built.elements.length} elements named ${prefix}-1 ... ${prefix}-${built.elements.length}, grouped) on page ${pi}, box x=${Math.round(built.box.x)} y=${Math.round(built.box.y)} w=${Math.round(built.box.w)} h=${Math.round(built.box.h)}.\nSaved. editor: ${editorUrl(a.id)}`), image(url)];
+      return [text(`Added "${built.kind}" (${built.elements.length} elements named ${prefix}-1 ... ${prefix}-${built.elements.length}, grouped) on page ${pi}, box x=${Math.round(built.box.x)} y=${Math.round(built.box.y)} w=${Math.round(built.box.w)} h=${Math.round(built.box.h)}.\nSaved. editor: ${editorUrl(a.id)}${notesOf(next)}`), image(url)];
     },
   },
   {
@@ -451,10 +461,38 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
     async run(a) {
       const { doc } = await readDesign(a.id);
       const t = await getRenderer();
-      const r = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(doc)}; migrate(d); const fs_ = new Set(); d.pages.forEach(pg => pg.elements.forEach(el => { if (el.font) fs_.add(el.font); })); await Promise.all([...fs_].flatMap(f => [400, 600, 700].map(w => document.fonts.load(w + ' 24px "' + f + '"')))).catch(() => {}); await document.fonts.ready; return auditDesign(d, { formal: ${a.formal === false ? 'false' : 'true'} }); })()`));
+      const r = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(doc)}; migrate(d); const fs_ = new Set(); d.pages.forEach(pg => pg.elements.forEach(el => { if (el.font) fs_.add(el.font); })); await Promise.all([...fs_].flatMap(f => [400, 600, 700].map(w => fontReady(f, w)))); await document.fonts.ready; return auditDesign(d, { formal: ${a.formal === false ? 'false' : 'true'} }); })()`));
       const order = { error: 0, warn: 1, info: 2 };
       const lines = r.findings.slice().sort((x, y) => x.page - y.page || order[x.severity] - order[y.severity]).slice(0, 80).map(f => `p${f.page + 1} ${f.severity.toUpperCase()} ${f.rule}${f.id ? ' [' + f.id + ']' : ''}: ${f.message}`);
       return [text(`Score ${r.score}/100: ${r.errors} errors, ${r.warnings} warnings, ${r.infos} suggestions.\n${lines.length ? lines.join('\n') : 'Nothing to fix.'}${r.findings.length > 80 ? `\n(+${r.findings.length - 80} more)` : ''}`)];
+    },
+  },
+  {
+    name: 'search_assets',
+    description: 'Search free online assets without any API key. kind "icons": Iconify (more than 200,000 icons from 150+ open sets; Spanish words like "célula" or "corazón" are translated). Returns names like "lucide:microscope" to use as {type:"graphic", icon:"lucide:microscope", w, fill} in create_design or edit_design; keep one set (one prefix) per design so the icons match. kind "fonts": Google Fonts and Fontsource (about 2,100 families) filtered by name and category; use the family name as the text "font". With preview=true (icons only) you also get an image of the results.',
+    inputSchema: { type: 'object', properties: {
+      kind: { type: 'string', enum: ['icons', 'fonts'] }, query: { type: 'string', description: 'Words to search (icons) or part of the family name (fonts; may be empty when category is given).' },
+      prefixes: { type: 'string', description: 'icons: comma-separated sets, e.g. "lucide,tabler,ph,mdi,material-symbols,healthicons,carbon,fluent".' },
+      category: { type: 'string', enum: ['Sans', 'Serif', 'Display', 'Manuscrita', 'Mono'], description: 'fonts only.' },
+      limit: { type: 'number', description: 'Default 24, max 64.' }, preview: { type: 'boolean', description: 'icons only: also return a contact sheet image (default true).' } }, required: ['kind'] },
+    async run(a) {
+      const t = await getRenderer(), limit = Math.min(Math.max(+a.limit || 24, 1), 64);
+      if (a.kind === 'fonts') {
+        const r = await serialized(() => evalIn(t.sessionId, `searchFonts(${JSON.stringify(a.query || '')}, ${JSON.stringify(a.category || null)}, ${limit})`));
+        return [text(`${r.length} font(s)${a.query ? ` matching "${a.query}"` : ''}${a.category ? ` (${a.category})` : ''}. Use the family as "font"; weights lists what exists.`), json(r)];
+      }
+      if (a.kind !== 'icons') throw new Error('kind must be "icons" or "fonts".');
+      if (!a.query) throw new Error('query is required for icons.');
+      const names = await serialized(() => evalIn(t.sessionId, `searchIcons(${JSON.stringify(a.query)}, { limit: ${limit}, prefixes: ${JSON.stringify(a.prefixes || '')} || undefined })`));
+      const out = [text(names.length ? `${names.length} icon(s) for "${a.query}":\n${names.join(', ')}` : `No icons for "${a.query}". Try an English word or fewer words.`)];
+      if (names.length && a.preview !== false) {
+        const cols = 8, cell = 120, rows = Math.ceil(names.length / cols);
+        const sheet = { name: 'icons', w: cols * cell, h: rows * cell, pages: [{ bg: '#ffffff', elements: names.flatMap((n, i) => [
+          { type: 'graphic', icon: n, x: (i % cols) * cell + 34, y: Math.floor(i / cols) * cell + 14, w: 52, fill: '#1b1d2a' },
+          { type: 'text', text: n.length > 22 ? n.slice(0, 21) + '…' : n, x: (i % cols) * cell + 4, y: Math.floor(i / cols) * cell + 78, w: cell - 8, size: 11, font: 'Inter', align: 'center', color: '#555555' }]) }] };
+        const r = await render(normalizeDoc(sheet), { scale: 1, pages: 0, fmt: 'png' }); out.push(image(r.urls[0]));
+      }
+      return out;
     },
   },
   {

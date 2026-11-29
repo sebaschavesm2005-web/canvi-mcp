@@ -50,6 +50,7 @@ On Windows write the path with double backslashes, for example `C:\\Users\\you\\
 | `read_design` | Outline of a design (ids, positions, texts) plus a preview, including your manual changes |
 | `edit_design` | Replace text, move or restyle elements, add or delete elements and pages, resize the canvas |
 | `add_visual` | Napkin-style: turns a list of ideas into an editable diagram (process, list, cards, compare, timeline, cycle, hierarchy, pyramid, funnel, 2x2 matrix, key figures, Venn) in one of five sober themes |
+| `search_assets` | Free assets with no API key: icons from Iconify (more than 200,000, Spanish words are translated) and about 2,100 fonts from Google Fonts and Fontsource. Icons go into a design as `{type: "graphic", icon: "lucide:microscope"}` and their SVG is stored in the design file |
 | `audit_design` | Reviews a design: small text, too many words, overlaps, low contrast, placeholder text, titles that are labels, missing sources, repeated layouts, gradients, decorative bars, stock phrases. Returns a score and the findings |
 | `export_design` | PNG, JPEG or PDF (each PDF page has exactly the canvas size) |
 | `open_editor` | Opens the design in the visual editor in your browser |
@@ -59,7 +60,7 @@ Elements: shapes (16 kinds), text with effects, lines, images (an https URL, a d
 
 Tables wrap long text, size their columns to the content (or to `colW`), right-align numeric columns and come in three styles: `grid`, `clean` and `booktabs`. Charts (column, bar, line, area, pie, donut) round their axes, print numbers with the locale's decimal separator, can `highlight` one mark while the rest turn gray, and show a label inside a donut.
 
-The editor has a Visuals tab (type one idea per line, pick one of the suggested diagrams) and a design review, and the template gallery includes three formal 11-slide decks (`formal-inst`, `formal-tinta`, `formal-pizarra`). The plugin ships the `canvi-presentaciones` skill, a method for formal decks that do not look machine-made.
+The editor's Elements tab searches Iconify icons and its font picker searches the whole Google Fonts and Fontsource catalogue. The editor has a Visuals tab (type one idea per line, pick one of the suggested diagrams) and a design review, and the template gallery includes three formal 11-slide decks (`formal-inst`, `formal-tinta`, `formal-pizarra`). The plugin ships the `canvi-presentaciones` skill, a method for formal decks that do not look machine-made.
 
 ## Use it as a desktop app (no Claude needed)
 
@@ -75,11 +76,11 @@ By default in `~/Canvi`: `designs/` (one `.canvi.json` per design), `exports/`, 
 
 - It is a local connector. It does not work in the claude.ai web chat, which cannot reach your computer.
 - PDFs contain the rendered pages as images, so the text in them cannot be selected.
-- Fonts come from Google Fonts; offline, the editor falls back to a system font.
+- Fonts come from Google Fonts and Fontsource, and icon search uses Iconify, so both need internet; offline, the editor falls back to a system font, and icons already in a design still show.
 
 ## Development
 
-The editor is a single HTML file (`editor/canvi.html`); the server is a single file with no dependencies (`server.mjs`). Run `node server.mjs --version` to check the install.
+The editor is a single HTML file (`editor/canvi.html`); the server is a single file with no dependencies (`server.mjs`). Run `node server.mjs --version` to check the install, and `node test/assets.test.mjs` for a smoke test of icons and fonts (needs Chrome or Edge and internet).
 
 ## License
 

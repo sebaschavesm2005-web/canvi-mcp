@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Generado por _general/herramientas/lienzo-src/build.py. No edites este archivo: cambia lienzo-src/js/*.js y vuelve a correr build.py. -->
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -532,7 +533,49 @@ function ensureFont(f, weight) {
   const key = f + '|' + (weight || 400);
   if (fontsReady.has(key) || !document.fonts) return;
   fontsReady.add(key);
-  document.fonts.load(`${weight || 400} 20px "${f}"`).then(() => { requestAnimationFrame(renderAll); }).catch(() => {});
+  fontReady(f, weight).then(() => { requestAnimationFrame(renderAll); });
+}
+/* Fuentes fuera de la lista: cualquier familia de Fontsource (todas las de Google Fonts y unas 120 más) se carga al usarla, un CSS por peso. */
+const fontSlug = f => String(f).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const fontCss = new Map();
+function fontCssReady(f, weight, italic) {
+  if (!f || FONTS.includes(f)) return Promise.resolve();
+  const file = `${fontSlug(f)}@latest/${weight || 400}${italic ? '-italic' : ''}`;
+  if (!fontCss.has(file)) fontCss.set(file, new Promise(res => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://cdn.jsdelivr.net/npm/@fontsource/${file}.css`; l.onload = l.onerror = () => res(); document.head.appendChild(l); }));
+  return fontCss.get(file);
+}
+function fontReady(f, weight, italic, sample) { return fontCssReady(f, weight, italic).then(() => document.fonts.load(`${italic ? 'italic ' : ''}${weight || 400} 20px "${f}"`, sample || 'a')).catch(() => {}); }
+let fontIndex = null;
+const FONT_CAT = { Sans: 'sans-serif', Serif: 'serif', Display: 'display', Manuscrita: 'handwriting', Mono: 'monospace' };
+/** Busca en las ~2.100 familias de Fontsource. kind: Sans | Serif | Display | Manuscrita | Mono. */
+async function searchFonts(q, kind, limit = 30) {
+  if (!fontIndex) fontIndex = fetch('https://api.fontsource.org/v1/fonts').then(r => r.json()).catch(e => { fontIndex = null; throw e; });
+  const all = await fontIndex, nq = fontSlug(q || '').replace(/-/g, ' '), cat = FONT_CAT[kind];
+  return all.filter(f => f.category !== 'icons' && (!cat || f.category === cat) && (!nq || fontSlug(f.family).replace(/-/g, ' ').includes(nq)) && f.subsets.includes('latin'))
+    .sort((a, b) => (b.type === 'google') - (a.type === 'google') || a.family.length - b.family.length).slice(0, limit)
+    .map(f => ({ family: f.family, category: f.category, weights: f.weights, italic: f.styles.includes('italic'), source: f.type === 'google' ? 'Google Fonts' : 'Fontsource', license: f.license }));
+}
+
+/* Íconos de Iconify (más de 200.000, sin clave). El elemento guarda el SVG, así el diseño se ve igual sin conexión. */
+const ES_EN = { corazon: 'heart', celula: 'cell', adn: 'dna', molecula: 'molecule', atomo: 'atom', microscopio: 'microscope', virus: 'virus', bacteria: 'bacteria', cerebro: 'brain', pulmon: 'lungs', pulmones: 'lungs', hueso: 'bone', diente: 'tooth', ojo: 'eye', mano: 'hand', persona: 'person', personas: 'people', usuario: 'user', grupo: 'group', medico: 'doctor', hospital: 'hospital', medicina: 'medicine', pastilla: 'pill', jeringa: 'syringe', sangre: 'blood', laboratorio: 'lab', matraz: 'flask', tubo: 'test tube', quimica: 'chemistry', fisica: 'physics', iman: 'magnet', rayo: 'lightning', energia: 'energy', bateria: 'battery', electricidad: 'electricity', bombilla: 'lightbulb', idea: 'idea', sol: 'sun', luna: 'moon', estrella: 'star', nube: 'cloud', lluvia: 'rain', agua: 'water', gota: 'drop', fuego: 'fire', hoja: 'leaf', arbol: 'tree', planta: 'plant', flor: 'flower', tierra: 'earth', planeta: 'planet', mundo: 'globe', mapa: 'map', ubicacion: 'location', casa: 'home', edificio: 'building', ciudad: 'city', fabrica: 'factory', auto: 'car', carro: 'car', bus: 'bus', bicicleta: 'bicycle', avion: 'airplane', cohete: 'rocket', reloj: 'clock', tiempo: 'time', calendario: 'calendar', libro: 'book', escuela: 'school', graduacion: 'graduation', lapiz: 'pencil', documento: 'document', archivo: 'file', carpeta: 'folder', grafico: 'chart', grafica: 'chart', estadistica: 'statistics', datos: 'data', base: 'database', computador: 'computer', computadora: 'computer', celular: 'phone', telefono: 'phone', correo: 'mail', mensaje: 'message', chat: 'chat', camara: 'camera', foto: 'photo', video: 'video', musica: 'music', buscar: 'search', lupa: 'magnifier', ajustes: 'settings', engranaje: 'gear', herramienta: 'tool', llave: 'key', candado: 'lock', escudo: 'shield', alerta: 'alert', advertencia: 'warning', informacion: 'info', pregunta: 'question', check: 'check', flecha: 'arrow', dinero: 'money', moneda: 'coin', banco: 'bank', carrito: 'cart', regalo: 'gift', trofeo: 'trophy', medalla: 'medal', bandera: 'flag', objetivo: 'target', diana: 'target', enlace: 'link', red: 'network', conexion: 'connection', reciclaje: 'recycle', basura: 'trash', comida: 'food', manzana: 'apple', cafe: 'coffee', salud: 'health', corazones: 'hearts', ejercicio: 'fitness', robot: 'robot', ia: 'ai', chip: 'chip', circuito: 'circuit', sensor: 'sensor', onda: 'wave', senal: 'signal', termometro: 'thermometer', temperatura: 'temperature', peso: 'weight', balanza: 'scale', regla: 'ruler', animal: 'animal', perro: 'dog', gato: 'cat', pez: 'fish', ave: 'bird', insecto: 'bug', abeja: 'bee', mariposa: 'butterfly' };
+const iconWords = q => fontSlug(q).split('-').filter(Boolean).map(w => ES_EN[w] || w).join(' ');
+/** Busca íconos en Iconify. prefixes: colecciones separadas por coma (lucide, tabler, ph, mdi, material-symbols, healthicons, carbon...). */
+async function searchIcons(q, { limit = 32, prefixes } = {}) {
+  const run = async term => { const u = new URL('https://api.iconify.design/search'); u.searchParams.set('query', term); u.searchParams.set('limit', String(Math.min(Math.max(limit, 32), 999))); if (prefixes) u.searchParams.set('prefixes', prefixes); const j = await (await fetch(u)).json(); return (j.icons || []).slice(0, limit); };
+  const t = iconWords(q); let icons = await run(t); if (!icons.length && t !== q) icons = await run(q);
+  return icons;
+}
+async function fetchIconify(name) {
+  const [prefix, icon] = String(name).split(':'); if (!prefix || !icon) throw new Error(`Icon "${name}" must look like prefix:name, e.g. lucide:microscope.`);
+  const j = await (await fetch(`https://api.iconify.design/${encodeURIComponent(prefix)}.json?icons=${encodeURIComponent(icon)}`)).json();
+  const ic = j.icons && (j.icons[icon] || (j.aliases && j.aliases[icon] && j.icons[j.aliases[icon].parent]));
+  if (!ic) throw new Error(`Icon "${name}" not found in Iconify. Use search_assets to find one.`);
+  return { svg: ic.body, svgW: ic.width || j.width || 24, svgH: ic.height || j.height || 24 };
+}
+/** El SVG del ícono como imagen; currentColor toma el color del elemento (un degradado usa su primer color). */
+function iconSrc(el) {
+  const c = isGrad(el.fill) ? el.fill.stops[0] : (el.fill || '#1b1d2a'), k = 1024 / Math.max(el.svgW || 24, el.svgH || 24);
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${el.svgW || 24} ${el.svgH || 24}" width="${Math.round((el.svgW || 24) * k)}" height="${Math.round((el.svgH || 24) * k)}" style="color:${c}">${el.svg}</svg>`);
 }
 function fontString(el, scale = 1) {
   const w = el.weight || 400;
@@ -913,6 +956,7 @@ function drawLine(ctx, el) {
 }
 function drawGraphic(ctx, el) {
   ctx.save(); ctx.translate(el.w / 2, el.h / 2); ctx.scale(el.flipH ? -1 : 1, el.flipV ? -1 : 1); ctx.translate(-el.w / 2, -el.h / 2);
+  if (el.svg) { const im = getImg(iconSrc(el)); if (im) ctx.drawImage(im, 0, 0, el.w, el.h); ctx.restore(); return; }
   ctx.scale(el.w / el.vb, el.h / el.vb); ctx.fillStyle = makeFill(ctx, el.fill, el.vb, el.vb); ctx.fill(new Path2D(el.path), 'evenodd'); ctx.restore();
 }
 function drawFree(ctx, el) {
@@ -1502,6 +1546,14 @@ window.addEventListener('keydown', e => {
 const rail = $('#rail'), panel = $('#panel'), panelBody = $('#panelBody'), panelTitle = $('#panelTitle'), ctxbar = $('#ctxbar'), popover = $('#popover');
 let vzText = ['Recoger: Se toma la muestra', 'Procesar: Se filtra y se amplifica la señal', 'Interpretar: Se compara con el umbral'].join('\n'), vzTheme = 'auto', vzOpts = null, vzReport = null;
 let tab = 'tpl', subPanel = null, tplCat = 'Todos', fontQuery = '', fontKind = 'Todas';
+let icoQuery = '', icoList = [], moreFonts = [], moreFontsKey = '';
+const CAT_ES = { 'sans-serif': 'Sans', serif: 'Serif', display: 'Display', handwriting: 'Manuscrita', monospace: 'Mono', other: 'Otra' };
+const icoTiles = () => icoList.map(n => { const [p, i] = n.split(':'); return `<button class="tile" data-ico="${esc(n)}" title="${esc(n)}"><img src="https://api.iconify.design/${encodeURIComponent(p)}/${encodeURIComponent(i)}.svg" width="32" height="32" alt="" loading="lazy"></button>`; }).join('');
+const moreFontsHtml = () => { const el = selEl(); return moreFonts.map(f => `<button data-font="${esc(f.family)}" class="${el && el.font === f.family ? 'on' : ''}" style="font-family:'${esc(f.family)}'">${esc(f.family)}<small>${CAT_ES[f.category] || 'Sans'}</small></button>`).join('') || (moreFontsKey === fontQuery.trim() + '|' + fontKind ? '<p class="hint">Ninguna otra fuente coincide.</p>' : '<p class="hint">Buscando…</p>'); };
+async function addIcon(name) {
+  try { const r = await fetchIconify(name); const s = Math.round(Math.min(doc.w, doc.h) * .18); addEl(mk('graphic', { w: s, h: Math.round(s * r.svgH / r.svgW), path: '', icon: name, ...r, fill: (doc.palette && doc.palette[1]) || '#1b1d2a' })); }
+  catch (e) { toast(e.message); }
+}
 rail.querySelectorAll('button').forEach(b => { b.querySelector('.ic').innerHTML = icon(b.dataset.tab); });
 $('#panelClose').innerHTML = icon('x'); $('#panelBack').innerHTML = icon('back');
 ['undoBtn:undo', 'redoBtn:redo', 'zoomIn:zoomin', 'zoomOut:zoomout', 'zoomIn2:zoomin', 'zoomOut2:zoomout', 'openBtn:open', 'saveBtn:save', 'pagesToggle:pages', 'homeClose:x', 'expClose:x'].forEach(s => { const [id, ic] = s.split(':'); $('#' + id).innerHTML = icon(ic); });
@@ -1548,6 +1600,8 @@ const PANELS = {
   },
   elements() {
     return `<div class="search">${icon('elements')}<input id="elSearch" placeholder="Buscar formas, gráficos, marcos…" aria-label="Buscar elementos"></div>
+      <h3>Íconos de Iconify</h3><div class="search">${icon('sticker')}<input id="icoSearch" placeholder="Buscar íconos: célula, cohete, corazón…" aria-label="Buscar íconos en Iconify" value="${esc(icoQuery)}"></div>
+      <div class="grid4" id="icoGrid">${icoTiles()}</div><p class="hint" id="icoHint">${icoList.length ? `${icoList.length} íconos para «${esc(icoQuery)}». Clic para añadir.` : 'Más de 200.000 íconos libres. Escribe en español o en inglés.'}</p>
       <h3>Formas</h3><div class="grid4">${SHAPES.map(s => `<button class="tile" data-shape="${s[0]}" title="${s[1]}">${shapeIcon(s[0])}<span>${s[1]}</span></button>`).join('')}</div>
       <h3>Líneas</h3><div class="grid3">${LINES.map((l, i) => `<button class="tile wide" data-line="${i}">${icon(l.capEnd === 'arrow' ? 'arrow' : l.dash !== 'solid' ? 'dash' : 'line')}<span>${l.n}</span></button>`).join('')}</div>
       <h3>Marcos para fotos</h3><div class="grid4">${FRAMES.map(f => `<button class="tile" data-frame="${f[0]}" title="${f[1]}"><img src="${frameThumb(f[0])}" width="32" height="32" alt=""><span>${f[1]}</span></button>`).join('')}</div>
@@ -1585,7 +1639,8 @@ const PANELS = {
     const el = selEl(); const kinds = ['Todas', 'Sans', 'Serif', 'Display', 'Manuscrita', 'Mono'];
     const list = FONTS.filter(f => (fontKind === 'Todas' || FONT_KIND(f) === fontKind) && f.toLowerCase().includes(fontQuery.toLowerCase()));
     return `<div class="search">${icon('text')}<input id="fontSearch" placeholder="Buscar fuente" value="${esc(fontQuery)}"></div><div class="chips">${kinds.map(k => `<button class="chip ${k === fontKind ? 'on' : ''}" data-kind="${k}">${k}</button>`).join('')}</div>
-      <div class="fontlist">${list.map(f => `<button data-font="${f}" class="${el && el.font === f ? 'on' : ''}" style="font-family:'${f}'">${f}<small>${FONT_KIND(f)}</small></button>`).join('') || '<p class="hint">Ninguna fuente coincide.</p>'}</div>`;
+      <div class="fontlist">${list.map(f => `<button data-font="${f}" class="${el && el.font === f ? 'on' : ''}" style="font-family:'${f}'">${f}<small>${FONT_KIND(f)}</small></button>`).join('') || '<p class="hint">Ninguna fuente de la lista coincide.</p>'}</div>
+      ${fontQuery.trim().length >= 2 || fontKind !== 'Todas' ? `<h3>Más fuentes (Google Fonts y Fontsource)</h3><div class="fontlist" id="moreFonts">${moreFontsHtml()}</div>` : '<p class="hint">Escribe un nombre para buscar entre unas 2.100 fuentes libres.</p>'}`;
   },
   fx() {
     const el = selEl(); if (!el || el.type !== 'text') return '<p class="hint">Selecciona un texto.</p>'; const fx = el.fx || DEFAULTS.text.fx, k = fx.kind || 'none';
@@ -1658,6 +1713,12 @@ function bindPanel(name) {
     B.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => addShape(b.dataset.shape)); B.querySelectorAll('[data-line]').forEach(b => b.onclick = () => addLine(LINES[+b.dataset.line]));
     B.querySelectorAll('[data-frame]').forEach(b => b.onclick = () => addFrame(b.dataset.frame)); B.querySelectorAll('[data-grid]').forEach(b => b.onclick = () => addGrid(GRIDS[+b.dataset.grid]));
     B.querySelectorAll('[data-graphic]').forEach(b => b.onclick = () => addGraphic(GRAPHICS[+b.dataset.graphic])); B.querySelectorAll('[data-chart]').forEach(b => b.onclick = () => addChart(b.dataset.chart)); B.querySelector('[data-add="table"]').onclick = addTable;
+    const ico = B.querySelector('#icoSearch'), icoGrid = B.querySelector('#icoGrid'), icoHint = B.querySelector('#icoHint'); let icoT;
+    const bindIco = () => icoGrid.querySelectorAll('[data-ico]').forEach(b => b.onclick = () => addIcon(b.dataset.ico)); bindIco();
+    const icoGo = () => { const q = ico.value.trim(); icoQuery = q; if (q.length < 2) { icoList = []; icoGrid.innerHTML = ''; return; } icoHint.textContent = 'Buscando…';
+      searchIcons(q, { limit: 32 }).then(list => { if (icoQuery !== q) return; icoList = list; icoGrid.innerHTML = icoTiles(); bindIco(); icoHint.textContent = list.length ? `${list.length} íconos para «${q}». Clic para añadir.` : 'Sin resultados. Prueba otra palabra o escríbela en inglés.'; })
+        .catch(() => { icoHint.textContent = 'No se pudo conectar con Iconify (¿sin internet?).'; }); };
+    ico.addEventListener('input', () => { clearTimeout(icoT); icoT = setTimeout(icoGo, 350); }); ico.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(icoT); icoGo(); } });
     B.querySelector('#elSearch').addEventListener('input', e => { const q = e.target.value.toLowerCase(); B.querySelectorAll('.tile').forEach(t => t.style.display = t.textContent.toLowerCase().includes(q) || (t.title || '').toLowerCase().includes(q) ? '' : 'none'); B.querySelectorAll('h3').forEach(h => { let n = h.nextElementSibling; h.style.display = n && Array.from(n.children).some(c => c.style.display !== 'none') ? '' : 'none'; }); });
   }
   if (name === 'text' || name === 'styles') { B.querySelectorAll('[data-add-text]').forEach(b => b.onclick = () => addText(b.dataset.addText)); B.querySelectorAll('[data-pair]').forEach(b => b.onclick = () => { const [h, d] = b.dataset.pair.split('|'); applyFonts(h, d); }); B.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => applyPalette(PALETTES[+b.dataset.pal].c)); const sh = B.querySelector('#shufflePal'); if (sh) sh.onclick = () => { const p = doc.palette && doc.palette.length === 5 ? doc.palette.slice() : PALETTES[0].c.slice(); const mid = p.slice(1, 4); mid.push(mid.shift()); applyPalette([p[0], ...mid, p[4]]); }; }
@@ -1669,7 +1730,9 @@ function bindPanel(name) {
     B.querySelectorAll('[data-prop]').forEach(i => i.addEventListener('change', () => setProp(i.dataset.prop, +i.value)));
     const Ls = B.querySelector('#layers'); if (Ls) { Ls.addEventListener('click', e => { const row = e.target.closest('.layer'); if (!row) return; const el = byId(row.dataset.id); const act = e.target.closest('[data-act]'); if (act) { if (act.dataset.act === 'hide') el.hidden = !el.hidden; else el.locked = !el.locked; commit(); renderPanel(); render(); renderCtx(); return; } if (e.shiftKey) select(sel.includes(el.id) ? sel.filter(x => x !== el.id) : sel.concat(el.id), { keepSub: true }); else select([el.id], { keepSub: true }); }); Ls.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const row = e.target.closest('.layer'); if (row) { e.preventDefault(); select([row.dataset.id], { keepSub: true }); } } }); }
   }
-  if (name === 'fonts') { const s = B.querySelector('#fontSearch'); s.addEventListener('input', e => { fontQuery = e.target.value; const pos = s.selectionStart; renderPanel(); const s2 = B.querySelector('#fontSearch'); s2.focus(); s2.setSelectionRange(pos, pos); }); B.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { fontKind = b.dataset.kind; renderPanel(); }); B.querySelectorAll('[data-font]').forEach(b => b.onclick = () => { ensureFont(b.dataset.font, 400); ensureFont(b.dataset.font, 700); setProp('font', b.dataset.font); renderPanel(); }); }
+  if (name === 'fonts') { const s = B.querySelector('#fontSearch'); s.addEventListener('input', e => { fontQuery = e.target.value; const pos = s.selectionStart; renderPanel(); const s2 = B.querySelector('#fontSearch'); s2.focus(); s2.setSelectionRange(pos, pos); }); B.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { fontKind = b.dataset.kind; renderPanel(); }); const bindFonts = () => B.querySelectorAll('[data-font]').forEach(b => b.onclick = () => { ensureFont(b.dataset.font, 400); ensureFont(b.dataset.font, 700); setProp('font', b.dataset.font); renderPanel(); }); bindFonts();
+    const box = B.querySelector('#moreFonts'), key = fontQuery.trim() + '|' + fontKind;
+    if (box && key !== moreFontsKey) { moreFonts = []; box.innerHTML = moreFontsHtml(); searchFonts(fontQuery.trim(), fontKind === 'Todas' ? null : fontKind, 24).then(list => { if (fontQuery.trim() + '|' + fontKind !== key) return; moreFontsKey = key; moreFonts = list.filter(f => !FONTS.includes(f.family)); moreFonts.forEach(f => fontCssReady(f.family, 400)); const b2 = B.querySelector('#moreFonts'); if (b2) { b2.innerHTML = moreFonts.length ? moreFontsHtml() : '<p class="hint">Ninguna otra fuente coincide.</p>'; bindFonts(); } }).catch(() => { box.innerHTML = '<p class="hint">No se pudo conectar con Fontsource (¿sin internet?).</p>'; }); } }
   if (name === 'fx') {
     B.querySelectorAll('[data-fxkind]').forEach(b => b.onclick = () => { const el = selEl(); el.fx = Object.assign({}, DEFAULTS.text.fx, el.fx || {}, { kind: b.dataset.fxkind }); commit(); render(); renderPanel(); });
     B.querySelectorAll('[data-fx]').forEach(r => { r.addEventListener('input', () => { const el = selEl(); el.fx[r.dataset.fx] = +r.value; r.previousElementSibling.querySelector('output').textContent = r.value; render(); }); r.addEventListener('change', commit); });

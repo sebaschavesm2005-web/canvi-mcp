@@ -268,11 +268,12 @@ const readBody = req => new Promise((resolve, reject) => {
   req.on('data', c => { n += c.length; if (n > MAX_BODY) { reject(new Error('Body too large')); req.destroy(); } else chunks.push(c); });
   req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); req.on('error', reject);
 });
+const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#5b4de8"/><path d="M44 21a15 15 0 1 0 0 22" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/></svg>';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function homePage() {
   const list = await listDesigns();
   const rows = list.map(d => `<li><a href="/editor.html?design=${encodeURIComponent(d.id)}">${esc(d.name)}</a> <small>${d.width}×${d.height} · ${d.pages} page${d.pages === 1 ? '' : 's'} · ${esc(d.id)}</small></li>`).join('') || '<li><small>No designs yet. Ask Claude to create one.</small></li>';
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Canvi · designs</title>
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Canvi · designs</title><link rel="icon" href="/icon.svg">
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;color:#1b1d2a}h1{font-size:28px}li{margin:8px 0}a{color:#5b4de8;font-weight:600}small{color:#656a7f;margin-left:6px}</style>
 <h1>Canvi</h1><p>Designs stored in <code>${esc(DESIGNS)}</code></p><ul>${rows}</ul><p><a href="/editor.html">Open a blank local editor</a></p></html>`;
 }
@@ -280,6 +281,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(req.headers.host || '')) { res.writeHead(403); return res.end('Forbidden'); }
     const url = new URL(req.url, 'http://127.0.0.1'); const p = url.pathname;
+    if (req.method === 'GET' && (p === '/favicon.ico' || p === '/icon.svg')) { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(ICON_SVG); }
     if (req.method === 'GET' && p === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(await homePage()); }
     if (req.method === 'GET' && (p === '/editor.html' || p === '/canvi.html')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(await fsp.readFile(EDITOR_FILE)); }
     if (p === '/api/designs' && req.method === 'GET') return sendJson(res, 200, await listDesigns());
@@ -508,6 +510,27 @@ process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
 process.on('exit', () => { try { browser?.child.kill(); } catch { /* gone */ } });
 
 if (process.argv.includes('--version')) { console.log(VERSION); process.exit(0); }
+
+/* ---------------------------------------------------- standalone app mode */
+// `node server.mjs --app`: no MCP; serves the editor and shows it in a Chrome/Edge app window, and quits when that window closes.
+const APP_PORT_FILE = path.join(ROOT, 'app.port');
+const APP_PROFILE = path.join(ROOT, 'app-profile');
+function appWindow(url) {
+  const exe = findBrowser();
+  if (!exe) throw new Error('Could not find Chrome, Edge or Chromium. Install one of them or set CHROME_PATH to its executable.');
+  return spawn(exe, [`--app=${url}`, `--user-data-dir=${APP_PROFILE}`, '--no-first-run', '--no-default-browser-check', '--window-size=1440,900'], { stdio: 'ignore' });
+}
+if (process.argv.includes('--app')) {
+  // Already running? Open one more window on it (same profile, so the browser hands it over) and leave.
+  const old = +(await fsp.readFile(APP_PORT_FILE, 'utf8').catch(() => '')) || 0;
+  if (old && await fetch(`http://127.0.0.1:${old}/api/designs`, { signal: AbortSignal.timeout(800) }).then(r => r.ok, () => false)) {
+    appWindow(`http://127.0.0.1:${old}/`).unref(); process.exit(0);
+  }
+  await listen();
+  await fsp.writeFile(APP_PORT_FILE, String(PORT));
+  log(`app on http://127.0.0.1:${PORT}  designs in ${DESIGNS}`);
+  appWindow(`http://127.0.0.1:${PORT}/`).on('exit', () => { fs.rmSync(APP_PORT_FILE, { force: true }); shutdown(); });
+} else {
 await listen();
 log(`editor on http://127.0.0.1:${PORT}  designs in ${DESIGNS}`);
 let buf = '';
@@ -525,3 +548,4 @@ process.stdin.on('close', shutdown);
 // If the client dies without closing the pipe, do not stay behind holding the port and a browser.
 const parent = process.ppid;
 setInterval(() => { try { process.kill(parent, 0); } catch { shutdown(); } }, 5000).unref();
+}

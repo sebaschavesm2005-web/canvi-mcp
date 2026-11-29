@@ -61,6 +61,12 @@ Tables wrap long text, size their columns to the content (or to `colW`), right-a
 
 The editor has a Visuals tab (type one idea per line, pick one of the suggested diagrams) and a design review, and the template gallery includes three formal 11-slide decks (`formal-inst`, `formal-tinta`, `formal-pizarra`). The plugin ships the `canvi-presentaciones` skill, a method for formal decks that do not look machine-made.
 
+## Use it as a desktop app (no Claude needed)
+
+`node server.mjs --app` opens the editor in its own Chrome/Edge app window, with the same designs folder, and quits when you close the window. Opening it again while it runs only adds a window.
+
+On Windows, `powershell -ExecutionPolicy Bypass -File app/instalar-app.ps1` adds a **Canvi** shortcut with its icon to the desktop and the Start menu (it runs `app/Canvi.vbs`, so no console window shows).
+
 ## Where things live
 
 By default in `~/Canvi`: `designs/` (one `.canvi.json` per design), `exports/`, `trash/`. Change it with the `CANVI_DIR` environment variable. The visual editor is served only on `127.0.0.1` (port 8787, or the next free one; `CANVI_PORT` changes it) and exists while the MCP server is running, that is, while Claude is open. A design file can also be opened directly in `editor/canvi.html` with the open button.

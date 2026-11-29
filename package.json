@@ -9,6 +9,7 @@
   "files": [
     "server.mjs",
     "editor/",
+    "app/",
     "commands/",
     "skills/",
     ".claude-plugin/",

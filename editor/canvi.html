@@ -286,6 +286,9 @@ canvas.cv{display:block;touch-action:none;cursor:default}
   #printArea{display:block !important}
   #printArea img{width:100%;height:100vh;object-fit:contain;display:block;page-break-after:always;break-after:page}
   #printArea img:last-child{page-break-after:auto;break-after:auto}
+  #printArea .pp{width:100%;height:100vh;display:block;page-break-after:always;break-after:page;overflow:hidden}
+  #printArea .pp:last-child{page-break-after:auto;break-after:auto}
+  #printArea .pp>svg{width:100%;height:100%;display:block}
 }
 
 /* ---------- Móvil ---------- */
@@ -387,7 +390,7 @@ canvas.cv{display:block;touch-action:none;cursor:default}
     <h3 id="expTitle">Exportar</h3>
     <p>La imagen se genera aquí mismo, sin subir nada a ningún servidor.</p>
     <div class="opts">
-      <div class="ctl"><label for="expFmt">Formato</label><select id="expFmt"><option value="png">PNG (nítido, admite transparencia)</option><option value="jpeg">JPG (más liviano)</option><option value="pdf" class="no-artifact">PDF (imprimir)</option></select></div>
+      <div class="ctl"><label for="expFmt">Formato</label><select id="expFmt"><option value="png">PNG (nítido, admite transparencia)</option><option value="jpeg">JPG (más liviano)</option><option value="svg">SVG (vectorial, se edita en Inkscape, Illustrator o Figma)</option><option value="pdf" class="no-artifact">PDF (vectorial, texto seleccionable)</option></select></div>
       <div class="ctl"><label for="expScale">Resolución</label><select id="expScale"><option value="1">1× (tamaño del lienzo)</option><option value="2" selected>2× (pantallas nítidas)</option><option value="3">3× (impresión)</option></select></div>
       <div class="ctl"><label for="expPages">Páginas</label><select id="expPages"><option value="cur">Solo la página actual</option><option value="all">Todas las páginas</option></select></div>
     </div>
@@ -1095,7 +1098,7 @@ function drawElement(ctx, el, forExport) {
   switch (el.type) {
     case 'shape': drawShape(ctx, el); break;
     case 'line': drawLine(ctx, el); break;
-    case 'image': drawImageEl(ctx, el); break;
+    case 'image': if (ctx.isSvg) withRealPath2D(() => ctx.rasterize(el.w, el.h, c => drawImageEl(c, el))); else drawImageEl(ctx, el); break;
     case 'text': drawTextEl(ctx, el, forExport); break;
     case 'graphic': drawGraphic(ctx, el); break;
     case 'draw': drawFree(ctx, el); break;
@@ -1115,6 +1118,207 @@ function pageToDataUrl(pg, scale, fmt) {
   const ctx = c.getContext('2d'); if (fmt === 'jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
   const ed = editing; editing = null; renderPage(ctx, pg, scale, true); editing = ed;
   return c.toDataURL(fmt === 'jpeg' ? 'image/jpeg' : 'image/png', 0.92);
+}
+/* ---------- Exportación vectorial ----------
+   Un contexto 2D de imitación que, en lugar de pintar píxeles, escribe SVG. El mismo código de dibujo
+   (renderPage) sirve para la pantalla, el PNG y el SVG, así que el vector sale igual que la vista.
+   Formas, líneas, gráficos, tablas e íconos quedan como vectores y el texto como <text> (seleccionable
+   en el PDF). Las fotos, con sus filtros y recortes, se incrustan como imagen. */
+function svgContext(W, H) {
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const n = v => { const r = Math.round(v * 100) / 100; return Object.is(r, -0) ? 0 : r; };
+  const probe = document.createElement('canvas').getContext('2d');
+  const defs = [], body = []; let uid = 0; const nid = p => `c${p}${++uid}`;
+  const fresh = () => ({ m: [1, 0, 0, 1, 0, 0], fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', miterLimit: 10, dash: [], lineDashOffset: 0, globalAlpha: 1, font: '10px sans-serif', textAlign: 'start', textBaseline: 'alphabetic', letterSpacing: '0px', direction: 'ltr', shadowColor: 'rgba(0, 0, 0, 0)', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0, filter: 'none', globalCompositeOperation: 'source-over', imageSmoothingEnabled: true, imageSmoothingQuality: 'low', groups: 0 });
+  let st = fresh(); const stack = []; let path = [], cur = null, start = null;
+  const tp = (x, y) => { const m = st.m; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; };
+  const P = (x, y) => { const p = tp(x, y); return n(p[0]) + ' ' + n(p[1]); };
+  const scl = () => Math.sqrt(Math.abs(st.m[0] * st.m[3] - st.m[1] * st.m[2])) || 1;
+  const mat = m => `matrix(${m.map(n).join(' ')})`;
+  const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  /* Color: el canvas de prueba normaliza cualquier valor CSS a #rrggbb o rgba(r, g, b, a). */
+  function color(v) {
+    probe.fillStyle = '#000000'; probe.fillStyle = v; const c = probe.fillStyle;
+    const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(c);
+    return m ? { c: `#${[m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('')}`, a: m[4] == null ? 1 : +m[4] } : { c, a: 1 };
+  }
+  function paint(v, kind) {
+    if (v && v.__svgGrad) {
+      const g = v, id = nid('g'), stops = g.stops.map(([o, c]) => { const k = color(c); return `<stop offset="${n(o)}" stop-color="${k.c}"${k.a < 1 ? ` stop-opacity="${n(k.a)}"` : ''}/>`; }).join('');
+      defs.push(g.kind === 'linear'
+        ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" gradientTransform="${mat(st.m)}" x1="${n(g.a[0])}" y1="${n(g.a[1])}" x2="${n(g.a[2])}" y2="${n(g.a[3])}">${stops}</linearGradient>`
+        : `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" gradientTransform="${mat(st.m)}" fx="${n(g.a[0])}" fy="${n(g.a[1])}" fr="${n(g.a[2])}" cx="${n(g.a[3])}" cy="${n(g.a[4])}" r="${n(g.a[5])}">${stops}</radialGradient>`);
+      return ` ${kind}="url(#${id})"`;
+    }
+    if (v && typeof v === 'object') return ` ${kind}="#888888"`;
+    const k = color(v); if (k.a === 0) return ` ${kind}="none"`;
+    return ` ${kind}="${k.c}"${k.a < 1 ? ` ${kind}-opacity="${n(k.a)}"` : ''}`;
+  }
+  /* Opacidad y sombra comunes a todo lo que se dibuja. */
+  function emit(markup) {
+    const sc = color(st.shadowColor), shadow = sc.a > 0 && (st.shadowBlur || st.shadowOffsetX || st.shadowOffsetY);
+    let s = markup;
+    if (st.globalAlpha < 1) s = `<g opacity="${n(st.globalAlpha)}">${s}</g>`;
+    if (shadow) {
+      const id = nid('f');
+      defs.push(`<filter id="${id}" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB"><feDropShadow dx="${n(st.shadowOffsetX)}" dy="${n(st.shadowOffsetY)}" stdDeviation="${n(st.shadowBlur / 2)}" flood-color="${sc.c}" flood-opacity="${n(sc.a)}"/></filter>`);
+      s = `<g filter="url(#${id})">${s}</g>`;
+    }
+    body.push(s);
+  }
+  function strokeAttrs(k) {
+    let s = paint(st.strokeStyle, 'stroke') + ` stroke-width="${n(st.lineWidth * k)}"`;
+    if (st.lineCap !== 'butt') s += ` stroke-linecap="${st.lineCap}"`;
+    if (st.lineJoin !== 'miter') s += ` stroke-linejoin="${st.lineJoin}"`; else if (st.miterLimit !== 4) s += ` stroke-miterlimit="${n(st.miterLimit)}"`;
+    if (st.dash.length) s += ` stroke-dasharray="${st.dash.map(d => n(d * k)).join(' ')}"${st.lineDashOffset ? ` stroke-dashoffset="${n(st.lineDashOffset * k)}"` : ''}`;
+    return s;
+  }
+  /* Arcos y elipses pasan a curvas de Bézier ya transformadas (sirve también con escalas no uniformes). */
+  function ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+    const T = Math.PI * 2; let sweep;
+    if (!ccw) sweep = a1 - a0 >= T ? T : ((a1 - a0) % T + T) % T;
+    else sweep = a0 - a1 >= T ? -T : -(((a0 - a1) % T + T) % T);
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    const at = t => { const ex = rx * Math.cos(t), ey = ry * Math.sin(t); return [x + ex * cr - ey * sr, y + ex * sr + ey * cr]; };
+    const dv = t => { const ex = -rx * Math.sin(t), ey = ry * Math.cos(t); return [ex * cr - ey * sr, ex * sr + ey * cr]; };
+    const p0 = at(a0); if (cur) path.push('L' + P(p0[0], p0[1])); else { path.push('M' + P(p0[0], p0[1])); start = tp(p0[0], p0[1]); }
+    const segs = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9)), d = sweep / segs, k = 4 / 3 * Math.tan(d / 4);
+    let t = a0;
+    for (let i = 0; i < segs; i++) {
+      const a = at(t), da = dv(t), b = at(t + d), db = dv(t + d);
+      path.push('C' + P(a[0] + k * da[0], a[1] + k * da[1]) + ' ' + P(b[0] - k * db[0], b[1] - k * db[1]) + ' ' + P(b[0], b[1]));
+      t += d;
+    }
+    cur = tp(...at(a0 + sweep));
+  }
+  const rectD = (x, y, w, h) => `M${P(x, y)}L${P(x + w, y)}L${P(x + w, y + h)}L${P(x, y + h)}Z`;
+  function image(src, x, y, w, h, natW, natH) {
+    if (/^data:image\/svg\+xml/.test(src)) {
+      try {
+        const raw = src.slice(src.indexOf(',') + 1), txt = /;base64,/.test(src.slice(0, src.indexOf(',') + 1)) ? atob(raw) : decodeURIComponent(raw);
+        const svg = new DOMParser().parseFromString(txt, 'image/svg+xml').documentElement;
+        if (svg && svg.nodeName === 'svg') {
+          svg.setAttribute('x', n(x)); svg.setAttribute('y', n(y)); svg.setAttribute('width', n(w)); svg.setAttribute('height', n(h)); svg.setAttribute('preserveAspectRatio', 'none');
+          if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${natW || w} ${natH || h}`);
+          return emit(`<g transform="${mat(st.m)}">${new XMLSerializer().serializeToString(svg)}</g>`);
+        }
+      } catch { /* se incrusta como imagen */ }
+    }
+    emit(`<image transform="${mat(st.m)}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="none" href="${esc(src)}"/>`);
+  }
+  function raster(w, h, draw) {
+    const k = Math.min(3, 4096 / Math.max(w, h, 1)) * Math.max(1, scl()), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(w * k)); c.height = Math.max(1, Math.ceil(h * k));
+    const x = c.getContext('2d'); x.scale(k, k); draw(x); return c;
+  }
+  const ctx = {
+    isSvg: true, canvas: { width: W, height: H },
+    save() { stack.push(st); st = Object.assign({}, st, { m: st.m.slice(), dash: st.dash.slice(), groups: 0 }); },
+    restore() { for (let i = 0; i < st.groups; i++) body.push('</g>'); if (stack.length) st = stack.pop(); else st.groups = 0; },
+    translate(x, y) { st.m = mul(st.m, [1, 0, 0, 1, x, y]); },
+    scale(x, y) { st.m = mul(st.m, [x, 0, 0, y, 0, 0]); },
+    rotate(a) { const c = Math.cos(a), s = Math.sin(a); st.m = mul(st.m, [c, s, -s, c, 0, 0]); },
+    transform(a, b, c, d, e, f) { st.m = mul(st.m, [a, b, c, d, e, f]); },
+    setTransform(a, b, c, d, e, f) { if (a && typeof a === 'object') st.m = [a.a, a.b, a.c, a.d, a.e, a.f]; else if (a == null) st.m = [1, 0, 0, 1, 0, 0]; else st.m = [a, b, c, d, e, f]; },
+    resetTransform() { st.m = [1, 0, 0, 1, 0, 0]; },
+    getTransform() { return new DOMMatrix(st.m); },
+    setLineDash(a) { st.dash = (a || []).filter(v => isFinite(v) && v >= 0); if (st.dash.length % 2) st.dash = st.dash.concat(st.dash); },
+    getLineDash() { return st.dash.slice(); },
+    beginPath() { path = []; cur = null; start = null; },
+    moveTo(x, y) { path.push('M' + P(x, y)); cur = start = tp(x, y); },
+    lineTo(x, y) { if (!cur) return ctx.moveTo(x, y); path.push('L' + P(x, y)); cur = tp(x, y); },
+    quadraticCurveTo(cx, cy, x, y) { if (!cur) ctx.moveTo(cx, cy); path.push('Q' + P(cx, cy) + ' ' + P(x, y)); cur = tp(x, y); },
+    bezierCurveTo(a, b, c, d, x, y) { if (!cur) ctx.moveTo(a, b); path.push('C' + P(a, b) + ' ' + P(c, d) + ' ' + P(x, y)); cur = tp(x, y); },
+    arc(x, y, r, a0, a1, ccw) { ellipse(x, y, r, r, 0, a0, a1, ccw); },
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) { ellipse(x, y, rx, ry, rot, a0, a1, ccw); },
+    arcTo(x1, y1, x2, y2) { ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); },
+    rect(x, y, w, h) { path.push(rectD(x, y, w, h)); cur = start = tp(x, y); },
+    roundRect(x, y, w, h, r) { const R = Math.min(Math.abs(+(Array.isArray(r) ? r[0] : r) || 0), Math.abs(w) / 2, Math.abs(h) / 2); ctx.moveTo(x + R, y); ctx.lineTo(x + w - R, y); ctx.arc(x + w - R, y + R, R, -Math.PI / 2, 0); ctx.lineTo(x + w, y + h - R); ctx.arc(x + w - R, y + h - R, R, 0, Math.PI / 2); ctx.lineTo(x + R, y + h); ctx.arc(x + R, y + h - R, R, Math.PI / 2, Math.PI); ctx.lineTo(x, y + R); ctx.arc(x + R, y + R, R, Math.PI, Math.PI * 1.5); ctx.closePath(); },
+    closePath() { if (cur) { path.push('Z'); cur = start; } },
+    fill(a, b) {
+      const p2 = a && typeof a === 'object' ? a : null, rule = typeof a === 'string' ? a : b;
+      const fr = rule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      if (p2) { if (p2.d) emit(`<path transform="${mat(st.m)}" d="${esc(p2.d)}"${paint(st.fillStyle, 'fill')}${fr}/>`); return; }
+      if (path.length) emit(`<path d="${path.join('')}"${paint(st.fillStyle, 'fill')}${fr}/>`);
+    },
+    stroke(p2) {
+      if (p2 && typeof p2 === 'object') { if (p2.d) emit(`<path transform="${mat(st.m)}" d="${esc(p2.d)}" fill="none"${strokeAttrs(1)}/>`); return; }
+      if (path.length) emit(`<path d="${path.join('')}" fill="none"${strokeAttrs(scl())}/>`);
+    },
+    clip(a, b) {
+      const p2 = a && typeof a === 'object' ? a : null, rule = typeof a === 'string' ? a : b, id = nid('k');
+      const d = p2 ? `<path transform="${mat(st.m)}" d="${esc(p2.d || '')}"` : `<path d="${path.join('') || 'M0 0'}"`;
+      defs.push(`<clipPath id="${id}">${d}${rule === 'evenodd' ? ' clip-rule="evenodd"' : ''}/></clipPath>`);
+      body.push(`<g clip-path="url(#${id})">`); st.groups++;
+    },
+    fillRect(x, y, w, h) { emit(`<path d="${rectD(x, y, w, h)}"${paint(st.fillStyle, 'fill')}/>`); },
+    strokeRect(x, y, w, h) { emit(`<path d="${rectD(x, y, w, h)}" fill="none"${strokeAttrs(scl())}/>`); },
+    clearRect() { /* el SVG empieza transparente */ },
+    measureText(t) { probe.font = st.font; if ('letterSpacing' in probe) probe.letterSpacing = st.letterSpacing; return probe.measureText(t); },
+    fillText(t, x, y) { ctx.__text(t, x, y, paint(st.fillStyle, 'fill')); },
+    strokeText(t, x, y) { ctx.__text(t, x, y, ' fill="none"' + strokeAttrs(1)); },
+    __text(t, x, y, attrs) {
+      t = String(t); if (!t) return;
+      const anchor = { start: 'start', left: 'start', center: 'middle', end: 'end', right: 'end' }[st.textAlign] || 'start';
+      const base = { top: 'text-before-edge', hanging: 'hanging', middle: 'central', bottom: 'text-after-edge', ideographic: 'ideographic' }[st.textBaseline];
+      const ls = parseFloat(st.letterSpacing) || 0;
+      emit(`<text transform="${mat(st.m)}" x="${n(x)}" y="${n(y)}"${anchor !== 'start' ? ` text-anchor="${anchor}"` : ''}${base ? ` dominant-baseline="${base}"` : ''} style="font:${esc(st.font)};white-space:pre${ls ? `;letter-spacing:${n(ls)}px` : ''}"${attrs}>${esc(t)}</text>`);
+    },
+    drawImage(img, ...a) {
+      if (!img) return;
+      const natW = img.naturalWidth || img.width, natH = img.naturalHeight || img.height;
+      let sx = 0, sy = 0, sw = natW, sh = natH, dx, dy, dw, dh;
+      if (a.length >= 8) [sx, sy, sw, sh, dx, dy, dw, dh] = a; else if (a.length >= 4) [dx, dy, dw, dh] = a; else { [dx, dy] = a; dw = natW; dh = natH; }
+      const cropped = a.length >= 8 && (sx || sy || sw !== natW || sh !== natH), filtered = st.filter && st.filter !== 'none';
+      if (img instanceof HTMLCanvasElement) return image(img.toDataURL('image/png'), dx, dy, dw, dh);
+      if (!cropped && !filtered && img.src) return image(img.src, dx, dy, dw, dh, natW, natH);
+      try { const f = st.filter, c = raster(Math.abs(dw), Math.abs(dh), x => { x.filter = f; x.drawImage(img, sx, sy, sw, sh, 0, 0, Math.abs(dw), Math.abs(dh)); }); image(c.toDataURL('image/png'), dx, dy, dw, dh); }
+      catch { image(img.src, dx, dy, dw, dh, natW, natH); }
+    },
+    /* Para lo que no tiene equivalente vectorial fiel (fotos con filtros, mezcla de capas): se dibuja en un canvas real y se incrusta. */
+    rasterize(w, h, draw) { const c = raster(w, h, draw); image(c.toDataURL('image/png'), 0, 0, w, h); },
+    createLinearGradient(x0, y0, x1, y1) { return { __svgGrad: true, kind: 'linear', a: [x0, y0, x1, y1], stops: [], addColorStop(o, c) { this.stops.push([o, c]); } }; },
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return { __svgGrad: true, kind: 'radial', a: [x0, y0, r0, x1, y1, r1], stops: [], addColorStop(o, c) { this.stops.push([o, c]); } }; },
+    createPattern() { return null; },
+    isPointInPath() { return false; },
+    toSvg(head) {
+      while (stack.length) ctx.restore(); for (let i = 0; i < st.groups; i++) body.push('</g>'); st.groups = 0;
+      return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${head || ''}${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${body.join('')}</svg>`;
+    },
+  };
+  ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'lineDashOffset', 'globalAlpha', 'font', 'textAlign', 'textBaseline', 'letterSpacing', 'direction', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'filter', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality']
+    .forEach(k => Object.defineProperty(ctx, k, { get: () => st[k], set: v => { st[k] = v; }, enumerable: true }));
+  return ctx;
+}
+/* Path2D no deja leer su trazo; mientras se exporta se usa uno que guarda la cadena "d". */
+class SvgPath2D { constructor(d) { this.d = typeof d === 'string' ? d : (d && d.d) || ''; } addPath(p) { this.d += ' ' + (p && p.d || ''); } }
+function withSvgPath2D(fn) { const Real = window.Path2D; window.Path2D = SvgPath2D; try { return fn(); } finally { window.Path2D = Real; } }
+function withRealPath2D(fn) { const Cur = window.Path2D; window.Path2D = REAL_PATH2D; try { return fn(); } finally { window.Path2D = Cur; } }
+const REAL_PATH2D = window.Path2D;
+/** Las hojas de estilo de las fuentes que usa una página (Fontsource cubre todo Google Fonts), para que el SVG suelto se vea igual. */
+function fontLinksOf(pages) {
+  const set = new Set(), google = document.querySelector('link[href*="fonts.googleapis.com"]');
+  fontSpecsOf(pages).forEach(([f, w, it]) => set.add(FONTS.includes(f) && google ? google.href : `https://cdn.jsdelivr.net/npm/@fontsource/${fontSlug(f)}@latest/${w}${it ? '-italic' : ''}.css`));
+  return [...set];
+}
+/** [familia, peso, cursiva] de cada fuente que usa una lista de páginas. */
+function fontSpecsOf(pages) {
+  const m = new Map();
+  pages.forEach(pg => pg.elements.forEach(el => {
+    if (!el.font || el.hidden) return;
+    const ws = el.type === 'table' ? [el.weight || 400, 700] : el.type === 'chart' ? [400, 700] : [el.weight || 400];
+    ws.forEach(w => m.set(`${el.font}|${w}|${el.italic ? 1 : 0}`, [el.font, w, !!el.italic]));
+  }));
+  return [...m.values()];
+}
+/** Una página como SVG. fonts=true añade @import de las fuentes (para abrir el archivo suelto). */
+function pageToSvg(pg, opts) {
+  opts = opts || {};
+  const ctx = svgContext(doc.w, doc.h), ed = editing; editing = null;
+  try { withSvgPath2D(() => renderPage(ctx, pg, 1, true)); } finally { editing = ed; }
+  const links = opts.fonts === false ? [] : fontLinksOf([pg]);
+  const head = (pg.title ? `<title>${String(pg.title).replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;')}</title>` : '') + (links.length ? `<style>${links.map(u => `@import url("${u}");`).join('')}</style>` : '');
+  return ctx.toSvg(head);
 }
 function thumbCanvas(pg, maxW, maxH, w, h) {
   w = w || doc.w; h = h || doc.h; const k = Math.min(maxW / w, maxH / h), c = document.createElement('canvas');
@@ -1889,7 +2093,7 @@ function buildExport() {
   const pages = all ? doc.pages : [page()]; expUrls = pages.map(pg => pageToDataUrl(pg, scale, fmt === 'jpeg' ? 'jpeg' : 'png'));
   $('#expPrev').innerHTML = expUrls.map((u, i) => `<img src="${u}" alt="Página ${i + 1}" style="${expUrls.length > 1 ? 'max-height:30vh' : ''}">`).join('');
   const kb = Math.round(expUrls.reduce((a, u) => a + u.length * .75, 0) / 1024);
-  $('#expNote').textContent = `${Math.round(doc.w * scale)} × ${Math.round(doc.h * scale)} px · ${pages.length} página${pages.length > 1 ? 's' : ''} · ${kb.toLocaleString('es')} KB aprox.${fmt === 'pdf' ? ' Se abre el diálogo de impresión: elige Guardar como PDF.' : ''}`;
+  $('#expNote').textContent = `${Math.round(doc.w * scale)} × ${Math.round(doc.h * scale)} px · ${pages.length} página${pages.length > 1 ? 's' : ''} · ${kb.toLocaleString('es')} KB aprox.${fmt === 'pdf' ? ' Se abre el diálogo de impresión: elige Guardar como PDF. El texto queda seleccionable y las formas, vectoriales.' : fmt === 'svg' ? ' Un SVG por página: formas, gráficos e íconos vectoriales y texto editable; las fotos van incrustadas.' : ''}`;
   $('#expDl').textContent = fmt === 'pdf' ? 'Abrir impresión' : 'Descargar';
 }
 $('#exportBtn').onclick = () => { finishEdit(); buildExport(); expModal.classList.add('open'); };
@@ -1897,7 +2101,8 @@ $('#exportBtn').onclick = () => { finishEdit(); buildExport(); expModal.classLis
 $('#expClose').onclick = () => expModal.classList.remove('open'); expModal.addEventListener('click', e => { if (e.target === expModal) expModal.classList.remove('open'); });
 $('#expDl').onclick = () => {
   const fmt = $('#expFmt').value;
-  if (fmt === 'pdf') { const mmW = doc.w / 96 * 25.4, mmH = doc.h / 96 * 25.4; let st = $('#printStyle'); if (!st) { st = document.createElement('style'); st.id = 'printStyle'; document.head.appendChild(st); } st.textContent = `@page{size:${mmW.toFixed(1)}mm ${mmH.toFixed(1)}mm;margin:0}`; $('#printArea').innerHTML = expUrls.map(u => `<img src="${u}" alt="">`).join(''); setTimeout(() => window.print(), 150); return; }
+  if (fmt === 'pdf') { const mmW = doc.w / 96 * 25.4, mmH = doc.h / 96 * 25.4; let st = $('#printStyle'); if (!st) { st = document.createElement('style'); st.id = 'printStyle'; document.head.appendChild(st); } st.textContent = `@page{size:${mmW.toFixed(1)}mm ${mmH.toFixed(1)}mm;margin:0}`; const pages = $('#expPages').value === 'all' ? doc.pages : [page()]; $('#printArea').innerHTML = pages.map(pg => `<div class="pp">${pageToSvg(pg, { fonts: false })}</div>`).join(''); setTimeout(() => window.print(), 150); return; }
+  if (fmt === 'svg') { const pages = $('#expPages').value === 'all' ? doc.pages : [page()]; pages.forEach((pg, i) => setTimeout(() => { const u = URL.createObjectURL(new Blob([pageToSvg(pg)], { type: 'image/svg+xml' })); download(u, safeName() + (pages.length > 1 ? `-p${i + 1}` : '') + '.svg'); setTimeout(() => URL.revokeObjectURL(u), 4000); }, i * 400)); return; }
   expUrls.forEach((u, i) => setTimeout(() => download(u, safeName() + (expUrls.length > 1 ? `-p${i + 1}` : '') + (fmt === 'jpeg' ? '.jpg' : '.png')), i * 400));
 };
 
@@ -2257,6 +2462,8 @@ function buildVisual(spec) {
     const dy = Math.max(0, Math.min((H - (y1 - y0)) * .4, H * .25)); if (dy > 1) built.forEach(e => { e.y += dy; });
   }
   built.forEach((e, i) => { e.gid = gid; e.id = prefix + '-' + (i + 1); });
+  /* lo necesario para volver a armar el visual en otro tamaño (cambio de formato); sig detecta si alguien editó sus textos */
+  if (built.length) { const v = { kind, items: spec.items }; ['theme', 'numbered', 'xLabel', 'yLabel', 'center', 'title', 'size'].forEach(k => { if (spec[k] != null) v[k] = spec[k]; }); v.n = built.length; v.sig = built.filter(e => e.text != null).map(e => e.text).join('|'); built[0].vspec = v; }
   return { kind, elements: built, box: { x: X, y: Y, w: W, h: H } };
 }
 function insertVisual(spec) {
@@ -2278,6 +2485,38 @@ function wcagLum(hex) { const [r, g, b] = hexRgb(hex).map(v => { v /= 255; retur
 function wcagRatio(a, b) { const l1 = wcagLum(a), l2 = wcagLum(b); return (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05); }
 const solidOf = f => typeof f === 'string' ? (/^#[0-9a-f]{3,8}$/i.test(f) ? f : null) : (f && f.stops && /^#/.test(f.stops[0]) ? f.stops[0] : null);
 function hueBucket(hex) { const [r, g, b] = hexRgb(hex).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d < .14 || mx < .12) return null; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360; return Math.round(h / 40) % 9; }
+/* ---------- Daltonismo ----------
+   Simulación de Machado, Oliveira y Fernandes (2009, IEEE TVCG 15(6)) con severidad 1, en RGB lineal, y distancia
+   de color CIE76 en Lab. Dos colores que se distinguen con visión típica pero quedan a menos de ~11 unidades
+   para una de las tres deficiencias se marcan como confundibles. */
+const OKABE_ITO = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7', '#000000'];
+const CVD = {
+  protanopia: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  deuteranopia: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+  tritanopia: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]],
+};
+const CVD_ES = { protanopia: 'protanopía', deuteranopia: 'deuteranopía', tritanopia: 'tritanopía' };
+function linRgb(hex) { return hexRgb(hex).map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); }
+function labOfLin(c) {
+  const [r, g, b] = c.map(v => Math.min(1, Math.max(0, v)));
+  const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+  const X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+  const fx = f(X), fy = f(Y), fz = f(Z); return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+const dE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** Pares de colores que se confunden: [{a, b, type, normal, sim}]. */
+function cvdConflicts(colors) {
+  const cs = [...new Set(colors.filter(c => /^#[0-9a-f]{3,8}$/i.test(String(c))).map(c => String(c).toLowerCase()))], out = [];
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+    const A = linRgb(cs[i]), B = linRgb(cs[j]), normal = dE(labOfLin(A), labOfLin(B)); if (normal < 15) continue;
+    for (const [type, M] of Object.entries(CVD)) {
+      const sim = c => M.map(row => row[0] * c[0] + row[1] * c[1] + row[2] * c[2]);
+      const d = dE(labOfLin(sim(A)), labOfLin(sim(B)));
+      if (d < 11) { out.push({ a: cs[i], b: cs[j], type, normal: Math.round(normal), sim: Math.round(d) }); break; }
+    }
+  }
+  return out;
+}
 function auditDesign(d, opts) {
   opts = opts || {}; const out = [], W = d.w, H = d.h, slide = W > H && W >= 1200, formal = opts.formal !== false;
   const add = (pi, id, rule, sev, msg) => out.push({ page: pi, id: id || null, rule, severity: sev, message: msg });
@@ -2326,6 +2565,13 @@ function auditDesign(d, opts) {
       if (E.some(e => e.fill && typeof e.fill === 'object') || (pg.bg && typeof pg.bg === 'object')) add(pi, null, 'degradado', 'info', 'Fondo o relleno con degradado: es de lo más reconocible del diseño hecho con IA. En un documento formal, color liso.');
       const bars = E.filter(e => e.type === 'shape' && e.shape === 'rect' && Math.min(e.w, e.h) <= 8 && Math.max(e.w, e.h) >= 40 && e.y < H * .95).length; if (bars > 3) add(pi, null, 'barras-acento', 'info', `${bars} barras finas de acento; si cada bloque lleva la suya, parece plantilla.`);
     }
+    // daltonismo: colores de un mismo gráfico que solo se distinguen por el tono
+    E.forEach(e => {
+      if (e.type !== 'chart' || !['bar', 'column', 'pie', 'donut'].includes(e.kind || 'column')) return;
+      const hasHi = e.highlight != null && e.highlight !== '', n = (e.data || []).length; if (hasHi || n < 2) return;
+      const used = (e.colors || []).slice(0, n); const c = cvdConflicts(used)[0];
+      if (c) add(pi, e.id, 'daltonismo', 'warn', `En ${e.id} los colores ${c.a} y ${c.b} se confunden con ${CVD_ES[c.type]} (diferencia ${c.sim} frente a ${c.normal} con visión típica). Usa la paleta Okabe-Ito (${OKABE_ITO.slice(0, Math.min(n, 7)).join(', ')}), diferencia por claridad o usa highlight con un solo color de acento.`);
+    });
     // fuentes de datos
     if (formal && E.some(e => e.type === 'chart' || e.type === 'table') && !T.some(e => /fuente|source|elaboraci|adaptad/i.test(e.text))) add(pi, null, 'sin-fuente', 'warn', `${label} muestra datos pero no cita la fuente (añade una línea "Fuente: …" o "Elaboración propia").`);
     E.forEach(e => { if (e.type === 'chart' && (e.kind === 'pie' || e.kind === 'donut') && (e.data || []).length > 5) add(pi, e.id, 'circular-saturado', 'warn', 'Gráfico circular con más de 5 partes; usa barras ordenadas.'); });

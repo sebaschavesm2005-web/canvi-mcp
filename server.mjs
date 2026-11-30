@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EDITOR_FILE = path.join(HERE, 'editor', 'canvi.html');
 const ROOT = process.env.CANVI_DIR || path.join(os.homedir(), 'Canvi');
@@ -233,18 +233,19 @@ const RENDER_FN = `async (d, opts) => {
   await Promise.all(jobs.map(p => Promise.resolve(p).catch(() => {})));
   await document.fonts.ready;
   const idx = opts.pages === 'all' ? d.pages.map((_, i) => i) : [opts.pages];
-  const urls = idx.map(i => pageToDataUrl(d.pages[i], opts.scale, opts.fmt));
+  const urls = idx.map(i => opts.fmt === 'svg' ? pageToSvg(d.pages[i], { fonts: opts.fonts !== false }) : pageToDataUrl(d.pages[i], opts.scale, opts.fmt));
+  const sel_ = idx.map(i => d.pages[i]), fontLinks = opts.fmt === 'svg' ? fontLinksOf(sel_) : [], fontSpecs = opts.fmt === 'svg' ? fontSpecsOf(sel_) : [];
   const heights = {}, paths = {}, loaded = new Set([...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replace(/["']/g, ''))), missingFonts = [...new Set(d.pages.flatMap(pg => pg.elements.filter(el => el.font && !loaded.has(el.font)).map(el => el.font)))];
   d.pages.forEach(pg => pg.elements.forEach(el => { if (el.type === 'text') heights[el.id] = Math.round(el.h); if (el.type === 'graphic' && el.icon && !el.svg) paths[el.id] = el.path; }));
-  return { urls, heights, paths, svgs, iconErrors, missingFonts, pageIndexes: idx };
+  return { urls, heights, paths, svgs, iconErrors, missingFonts, pageIndexes: idx, fontLinks, fontSpecs };
 }`;
 
 /** Renders a design. Returns data URLs plus the measured height of each text box (text height is automatic). */
-function render(doc, { scale = 1, pages = 'all', fmt = 'png' } = {}) {
+function render(doc, { scale = 1, pages = 'all', fmt = 'png', fonts = true } = {}) {
   return serialized(async () => {
     const t = await getRenderer();
     const copy = JSON.parse(JSON.stringify(doc));
-    return evalIn(t.sessionId, `(${RENDER_FN})(${JSON.stringify(copy)}, ${JSON.stringify({ scale, pages, fmt })})`);
+    return evalIn(t.sessionId, `(${RENDER_FN})(${JSON.stringify(copy)}, ${JSON.stringify({ scale, pages, fmt, fonts })})`);
   });
 }
 const renderNotes = new WeakMap();
@@ -268,6 +269,140 @@ function toPdf(urls, w, h) {
       return Buffer.from(r.data, 'base64');
     } finally { cdpSend('Target.closeTarget', { targetId: t.targetId }).catch(() => {}); }
   });
+}
+
+/** PDF vectorial: cada página es un SVG (formas como vectores, texto como texto seleccionable) que Chrome imprime con las mismas fuentes. */
+function toVectorPdf(svgs, w, h, fontLinks, fontSpecs) {
+  return serialized(async () => {
+    await getBrowser();
+    const html = `<!doctype html><meta charset="utf-8">${fontLinks.map(u => `<link rel="stylesheet" href="${u.replace(/"/g, '&quot;')}">`).join('')}<style>@page{size:${w}px ${h}px;margin:0}*{margin:0;padding:0}html,body{background:#fff}.pg{width:${w}px;height:${h}px;overflow:hidden;break-after:page;position:relative}.pg:last-child{break-after:auto}.pg>svg{display:block;width:${w}px;height:${h}px}</style>${svgs.map(s => `<div class="pg">${s}</div>`).join('')}`;
+    const t = await openTarget('about:blank');
+    try {
+      await evalIn(t.sessionId, `(async () => { document.open(); document.write(${JSON.stringify(html)}); document.close();
+        await Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.sheet ? 0 : new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 8000); })));
+        await Promise.all(${JSON.stringify(fontSpecs)}.map(([f, wt, it]) => document.fonts.load((it ? 'italic ' : '') + wt + ' 20px "' + f + '"').catch(() => {})));
+        await Promise.all([...document.querySelectorAll('image')].map(im => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = im.getAttribute('href'); })));
+        await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`);
+      const r = await cdpSend('Page.printToPDF', { paperWidth: w / 96, paperHeight: h / 96, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0, printBackground: true, preferCSSPageSize: true }, t.sessionId);
+      return Buffer.from(r.data, 'base64');
+    } finally { cdpSend('Target.closeTarget', { targetId: t.targetId }).catch(() => {}); }
+  });
+}
+
+/** Runs the design review in the renderer and formats it. */
+async function auditText(doc, formal = true, max = 80) {
+  const t = await getRenderer();
+  const r = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(doc)}; migrate(d); const fs_ = new Set(); d.pages.forEach(pg => pg.elements.forEach(el => { if (el.font) fs_.add(el.font); })); await Promise.all([...fs_].flatMap(f => [400, 600, 700].map(w => fontReady(f, w)))); await document.fonts.ready; return auditDesign(d, { formal: ${formal ? 'true' : 'false'} }); })()`));
+  const order = { error: 0, warn: 1, info: 2 };
+  const lines = r.findings.slice().sort((x, y) => x.page - y.page || order[x.severity] - order[y.severity]).slice(0, max).map(f => `p${f.page + 1} ${f.severity.toUpperCase()} ${f.rule}${f.id ? ' [' + f.id + ']' : ''}: ${f.message}`);
+  return `Score ${r.score}/100: ${r.errors} errors, ${r.warnings} warnings, ${r.infos} suggestions.\n${lines.length ? lines.join('\n') : 'Nothing to fix.'}${r.findings.length > max ? `\n(+${r.findings.length - max} more)` : ''}`;
+}
+
+const SCALED_PROPS = ['size', 'strokeW', 'radius', 'pad', 'letterSpacing'];
+const scaleProps = (el, k) => { SCALED_PROPS.forEach(p => { if (typeof el[p] === 'number') el[p] *= k; }); if (Array.isArray(el.colW)) el.colW = el.colW.map(v => (typeof v === 'number' ? v * k : v)); };
+const boxOf = els => { const x0 = Math.min(...els.map(e => e.x)), y0 = Math.min(...els.map(e => e.y)), x1 = Math.max(...els.map(e => e.x + e.w)), y1 = Math.max(...els.map(e => e.y + e.h)); return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 }; };
+/** Blocks of a page: add_visual groups, then anything inside a larger shape or image joins it. */
+function blocksOf(E, d) {
+  const full = e => e.x <= d.w * .01 && e.x + e.w >= d.w * .99;
+  const unitOf = new Map(), units = [];
+  E.forEach(e => { if (e.gid) { let u = units.find(u => u.gid === e.gid); if (!u) units.push(u = { gid: e.gid, els: [] }); u.els.push(e); unitOf.set(e, u); } });
+  const inside = (a, b) => a !== b && a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1 && b.w * b.h > a.w * a.h;
+  E.filter(e => !unitOf.has(e)).forEach(e => {
+    const host = E.filter(b => ['shape', 'image'].includes(b.type) && !full(b) && inside(e, b)).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    if (host) { let u = unitOf.get(host); if (!u) { units.push(u = { els: [host] }); unitOf.set(host, u); } u.els.push(e); unitOf.set(e, u); }
+    else if (!unitOf.has(e)) { const u = { els: [e] }; units.push(u); unitOf.set(e, u); }
+  });
+  units.forEach(u => { u.box = boxOf(u.els); });
+  return units;
+}
+const moveBlock = (u, nx, ny, k) => u.els.forEach(e => { e.x = nx + (e.x - u.box.x0) * k; e.y = ny + (e.y - u.box.y0) * k; e.w *= k; e.h *= k; scaleProps(e, k); });
+
+/* Landscape to portrait: the page is read top to bottom and laid out again in one column at a readable size.
+   Side-by-side columns are stacked (left first), wide text, tables and charts take the full width, the header stays
+   on top and the footer at the bottom (what people expect from Canva's resize). Returns false for an empty page. */
+function stackColumns(pg, d, W, H) {
+  const full = e => e.x <= d.w * .01 && e.x + e.w >= d.w * .99, fullV = e => e.y <= d.h * .01 && e.y + e.h >= d.h * .99;
+  const E = pg.elements.filter(e => !e.hidden && !(full(e) && fullV(e) && !e.rot));
+  const divider = e => !e.gid && ((e.type === 'line' && Math.abs(Math.abs(((e.rot || 0) % 180)) - 90) < 2 && e.w > d.h * .3) || (e.type === 'shape' && e.w <= 8 && e.h > d.h * .3));
+  const dividers = E.filter(divider), units = blocksOf(E.filter(e => !divider(e)), d);
+  if (!units.length) return false;
+  const header = units.filter(u => u.box.y1 <= d.h * .12), footer = units.filter(u => !header.includes(u) && u.box.y0 >= d.h * .85), body = units.filter(u => !header.includes(u) && !footer.includes(u));
+  // reading order: horizontal bands (blocks whose heights overlap); inside a band, columns left to right
+  const bands = []; body.slice().sort((a, b) => a.box.y0 - b.box.y0).forEach(u => {
+    const bd = bands.find(b => Math.min(b.y1, u.box.y1) - Math.max(b.y0, u.box.y0) > Math.min(b.y1 - b.y0, u.box.h) * .25);
+    if (bd) { bd.units.push(u); bd.y0 = Math.min(bd.y0, u.box.y0); bd.y1 = Math.max(bd.y1, u.box.y1); } else bands.push({ units: [u], y0: u.box.y0, y1: u.box.y1 });
+  });
+  const items = []; // each item: a column of blocks, placed as one piece
+  bands.sort((a, b) => a.y0 - b.y0).forEach((bd, bi) => {
+    const cols = []; bd.units.slice().sort((a, b) => a.box.x0 - b.box.x0).forEach(u => {
+      const c = cols.find(c => Math.min(c.x1, u.box.x1) - Math.max(c.x0, u.box.x0) > Math.min(c.x1 - c.x0, u.box.w) * .3);
+      if (c) { c.units.push(u); c.x0 = Math.min(c.x0, u.box.x0); c.x1 = Math.max(c.x1, u.box.x1); } else cols.push({ units: [u], x0: u.box.x0, x1: u.box.x1 });
+    });
+    cols.forEach((c, i) => { c.units.sort((a, b) => a.box.y0 - b.box.y0); items.push({ units: c.units, box: boxOf(c.units.flatMap(u => u.els)), split: i < cols.length - 1 }); });
+  });
+  const mx = Math.round(W * .08), my = Math.round(H * .05), Wc = W - 2 * mx, gap = Math.round(H * .03);
+  const kOf = w => Math.min(1, Wc / w), soft = k => Math.min(1, Math.max(.75, k));
+  const only = u => (u.els.length === 1 ? u.els[0] : null);
+  const vspecOf = u => { const v = u.els[0] && u.els[0].vspec; if (!v || !u.els[0].gid || u.els.length !== v.n || u.els.some(e => e.gid !== u.els[0].gid)) return null; return u.els.filter(e => e.text != null).map(e => e.text).join('|') === v.sig ? v : null; };
+  const heightOf = (u, f = 1) => { const e = only(u), k = kOf(u.box.w); if (vspecOf(u)) return Math.min(u.box.h * Math.max(soft(k), Wc / u.box.w * .8) * f, H * .6); if (e && (e.type === 'text' || e.type === 'table')) return u.box.h * soft(k) * f * (e.type === 'text' ? Math.min(3, Math.max(1, Math.ceil(u.box.w * soft(k) * f / Wc * Math.max(1, Math.round(u.box.h / ((e.size || 20) * (e.lineHeight || 1.2))))) / Math.max(1, Math.round(u.box.h / ((e.size || 20) * (e.lineHeight || 1.2)))))) : 1) * 1.08; if (e && e.type === 'chart') return Math.min(e.h, Wc * e.h / e.w) * f; return u.box.h * Math.min(Wc / u.box.w, k * f); };
+  const rebuild = pg._rebuild = [];
+  const place = (u, y, f = 1) => {
+    const e = only(u), k = kOf(u.box.w), h = heightOf(u, f);
+    if (vspecOf(u)) { moveBlock(u, mx, y, Math.min(Wc / u.box.w, h / u.box.h)); rebuild.push({ gid: u.els[0].gid, x: mx, y, w: Wc, h }); return h; }
+    if (e && (e.type === 'text' || e.type === 'table')) { const k2 = soft(k) * f; e.x = mx; e.y = y; e.w = Wc; scaleProps(e, k2); e.h = h; return h; }
+    if (e && e.type === 'chart') { e.x = mx; e.y = y; e.w = Wc; e.h = h; scaleProps(e, soft(k)); return h; }
+    if (e && (e.type === 'line' || (e.type === 'shape' && e.h <= 8))) { const wasFull = full(e); e.x = wasFull ? 0 : mx; e.w = wasFull ? W : Math.min(Wc, e.w * k); e.y = y; scaleProps(e, k); return e.h; }
+    const kf = Math.min(Wc / u.box.w, k * f); moveBlock(u, mx + Math.max(0, (Wc - u.box.w * kf) / 2) * (e && (e.type === 'image' || e.type === 'graphic') ? 1 : 0), y, kf); return u.box.h * kf;
+  };
+  let y = my; header.sort((a, b) => a.box.y0 - b.box.y0).forEach(u => { y += place(u, y) + gap * .5; });
+  const headEnd = y + gap * .5;
+  // footer from the bottom up; items that shared a line keep sharing it (page number next to the footer text)
+  let fy = H - my; const rows = [];
+  footer.sort((a, b) => b.box.y0 - a.box.y0).forEach(u => { const l = rows.find(l => Math.abs(l.y - u.box.y0) < 12); if (l) l.units.push(u); else rows.push({ y: u.box.y0, units: [u] }); });
+  rows.forEach(l => {
+    const k = soft(kOf(Math.max(...l.units.map(u => u.box.w)))), h = Math.max(...l.units.map(u => u.box.h)) * k; fy -= h;
+    if (l.units.length === 1) place(l.units[0], fy);
+    else { const left = Math.min(...l.units.map(v => v.box.x0)); l.units.forEach(u => { const right = u.box.x0 > d.w * .5 && u.box.x1 >= d.w * .85; moveBlock(u, right ? W - mx - u.box.w * k : mx + (u.box.x0 - left) * Math.min(k, Wc / d.w), fy, k); if (!right && u.els.length === 1 && u.els[0].type === 'text') u.els[0].w = Math.min(u.els[0].w, Wc * .78); }); }
+    fy -= gap * .4;
+  });
+  const gaps = it => it.units.length - 1, inner = gap * .5;
+  const room = fy - headEnd - gap, base = items.reduce((a, it) => a + gaps(it) * inner, 0) + gap * Math.max(0, items.length - 1), need = items.reduce((a, it) => a + it.units.reduce((b, u) => b + heightOf(u), 0), 0);
+  const f = Math.min(1.35, Math.max(.5, (room - base) / Math.max(1, need)));
+  let cy = headEnd + Math.max(0, (room - need * f - base) / 3);
+  items.forEach((it, i) => {
+    it.units.forEach((u, j) => { cy += place(u, cy, f) + (j < it.units.length - 1 ? inner : 0); });
+    if (i < items.length - 1) {
+      const dv = it.split ? dividers.shift() : null;
+      if (dv) { dv.rot = 0; if (dv.type === 'shape') { const t = dv.w; dv.w = Wc; dv.h = t; } else dv.w = Wc; dv.x = mx; dv.y = cy + gap * .5 - (dv.h || 0) / 2; }
+      cy += gap;
+    }
+  });
+  dividers.forEach(dv => { dv.hidden = true; });
+  return true;
+}
+
+/* Magic resize. "smart": side-by-side columns are stacked when a landscape page becomes portrait; otherwise every block
+   (an add_visual group, or an element with what sits inside it) keeps its relative place and is scaled uniformly, so nothing
+   is distorted and the new format is filled. Full-bleed backgrounds and bands stretch to the new edges.
+   "fit": the whole page is scaled uniformly and centred. */
+function relayout(d, W, H, mode = 'smart') {
+  const sx = W / d.w, sy = H / d.h, s = Math.min(sx, sy), ox = (W - d.w * s) / 2, oy = (H - d.h * s) / 2;
+  const toPortrait = (W / H) / (d.w / d.h) < .6;
+  for (const pg of d.pages) {
+    const E = pg.elements, full = e => e.x <= d.w * .01 && e.x + e.w >= d.w * .99, fullV = e => e.y <= d.h * .01 && e.y + e.h >= d.h * .99;
+    if (mode === 'fit') { E.forEach(e => { if (full(e) && fullV(e) && !e.rot) { e.x = 0; e.y = 0; e.w = W; e.h = H; } else { e.x = e.x * s + ox; e.y = e.y * s + oy; e.w *= s; e.h *= s; } scaleProps(e, s); }); continue; }
+    const bg = E.filter(e => !e.rot && full(e) && fullV(e));
+    if (mode === 'smart' && toPortrait && stackColumns(pg, d, W, H)) { bg.forEach(e => { e.x = 0; e.y = 0; e.w = W; e.h = H; }); continue; }
+    bg.forEach(e => { e.x = 0; e.y = 0; e.w = W; e.h = H; scaleProps(e, s); });
+    blocksOf(E.filter(e => !bg.includes(e)), d).forEach(u => {
+      const { x0, y0, x1, y1, w: bw, h: bh } = u.box, band = x0 <= d.w * .01 && x1 >= d.w * .99, col = y0 <= d.h * .01 && y1 >= d.h * .99;
+      let nx = (x0 + bw / 2) * sx - bw * s / 2, ny = (y0 + bh / 2) * sy - bh * s / 2;
+      nx = Math.min(Math.max(nx, 0), Math.max(0, W - bw * s)); ny = Math.min(Math.max(ny, 0), Math.max(0, H - bh * s));
+      moveBlock(u, nx, ny, s);
+      if (u.els.length === 1) { const e = u.els[0]; if (band) { e.x = 0; e.w = W; } if (col) { e.y = 0; e.h = H; } }
+    });
+  }
+  d.w = W; d.h = H; return d;
 }
 
 /* ---------------------------------------------------------------- http */
@@ -413,18 +548,29 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
   },
   {
     name: 'export_design',
-    description: 'Export a design to files: png, jpeg or pdf (one PDF page per design page, sized exactly to the canvas). Returns the file paths. Default folder: <CANVI_DIR>/exports/<id>/.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, format: { type: 'string', enum: ['png', 'jpeg', 'pdf'] }, scale: { type: 'number', description: 'Pixel multiplier (default 1 for images, 2 for pdf).' }, page: { type: 'number', description: 'Export only this page (default: all).' }, output_dir: { type: 'string' } }, required: ['id', 'format'] },
+    description: 'Export a design to files: png, jpeg, svg or pdf. svg: one vector file per page (shapes, charts, tables and icons stay vectors, text stays editable text; photos are embedded; fonts are linked from Fontsource/Google Fonts, so they need internet to show when the file is opened). pdf: one page per design page, sized exactly to the canvas; by default vector with selectable, searchable text (vector:false gives the old image-only PDF). Returns the file paths. Default folder: <CANVI_DIR>/exports/<id>/.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, format: { type: 'string', enum: ['png', 'jpeg', 'svg', 'pdf'] }, scale: { type: 'number', description: 'Pixel multiplier for png/jpeg and image PDFs (default 1 for images, 2 for pdf).' }, vector: { type: 'boolean', description: 'pdf only. Default true: vector PDF with selectable text. false: each page as an image.' }, page: { type: 'number', description: 'Export only this page (default: all).' }, output_dir: { type: 'string' } }, required: ['id', 'format'] },
     async run(a) {
       const { doc } = await readDesign(a.id); const fmt = a.format;
-      const scale = Math.min(Math.max(+a.scale || (fmt === 'pdf' ? 2 : 1), 0.25), 8);
-      const r = await render(doc, { scale, pages: a.page == null ? 'all' : a.page, fmt: fmt === 'jpeg' ? 'jpeg' : 'png' });
+      if (!['png', 'jpeg', 'svg', 'pdf'].includes(fmt)) throw new Error('format must be png, jpeg, svg or pdf.');
+      const scale = Math.min(Math.max(+a.scale || (fmt === 'pdf' ? 2 : 1), 0.25), 8), pages = a.page == null ? 'all' : a.page;
       const dir = a.output_dir ? path.resolve(a.output_dir) : path.join(EXPORTS, a.id); await fsp.mkdir(dir, { recursive: true });
-      const files = [];
-      if (fmt === 'pdf') { const f = path.join(dir, `${a.id}.pdf`); await fsp.writeFile(f, await toPdf(r.urls, doc.w, doc.h)); files.push(f); }
-      else for (let i = 0; i < r.urls.length; i++) { const f = path.join(dir, `${a.id}${r.urls.length > 1 || a.page != null ? '-p' + (r.pageIndexes[i] + 1) : ''}.${fmt === 'jpeg' ? 'jpg' : 'png'}`); await fsp.writeFile(f, Buffer.from(dataB64(r.urls[i]), 'base64')); files.push(f); }
-      const out = [text(`Exported ${files.length} file(s):\n${files.join('\n')}`)];
-      if (fmt !== 'pdf') { const pr = await previewOf(doc, 0); out.push(image(pr)); }
+      const files = [], suffix = (r, i) => (r.urls.length > 1 || a.page != null ? '-p' + (r.pageIndexes[i] + 1) : '');
+      let note = '';
+      if (fmt === 'svg') {
+        const r = await render(doc, { pages, fmt: 'svg' });
+        for (let i = 0; i < r.urls.length; i++) { const f = path.join(dir, `${a.id}${suffix(r, i)}.svg`); await fsp.writeFile(f, r.urls[i]); files.push(f); }
+      } else if (fmt === 'pdf' && a.vector !== false) {
+        const r = await render(doc, { pages, fmt: 'svg', fonts: false });
+        const f = path.join(dir, `${a.id}${a.page != null ? '-p' + (a.page + 1) : ''}.pdf`); await fsp.writeFile(f, await toVectorPdf(r.urls, doc.w, doc.h, r.fontLinks, r.fontSpecs)); files.push(f);
+        note = '\nVector PDF: text is selectable and searchable; photos are embedded as images.';
+      } else {
+        const r = await render(doc, { scale, pages, fmt: fmt === 'jpeg' ? 'jpeg' : 'png' });
+        if (fmt === 'pdf') { const f = path.join(dir, `${a.id}.pdf`); await fsp.writeFile(f, await toPdf(r.urls, doc.w, doc.h)); files.push(f); }
+        else for (let i = 0; i < r.urls.length; i++) { const f = path.join(dir, `${a.id}${suffix(r, i)}.${fmt === 'jpeg' ? 'jpg' : 'png'}`); await fsp.writeFile(f, Buffer.from(dataB64(r.urls[i]), 'base64')); files.push(f); }
+      }
+      const out = [text(`Exported ${files.length} file(s):\n${files.join('\n')}${note}`)];
+      if (fmt === 'png' || fmt === 'jpeg') { const pr = await previewOf(doc, 0); out.push(image(pr)); }
       return out;
     },
   },
@@ -460,11 +606,7 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, formal: { type: 'boolean', description: 'Default true: also apply the sober, human-looking style rules.' } }, required: ['id'] },
     async run(a) {
       const { doc } = await readDesign(a.id);
-      const t = await getRenderer();
-      const r = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(doc)}; migrate(d); const fs_ = new Set(); d.pages.forEach(pg => pg.elements.forEach(el => { if (el.font) fs_.add(el.font); })); await Promise.all([...fs_].flatMap(f => [400, 600, 700].map(w => fontReady(f, w)))); await document.fonts.ready; return auditDesign(d, { formal: ${a.formal === false ? 'false' : 'true'} }); })()`));
-      const order = { error: 0, warn: 1, info: 2 };
-      const lines = r.findings.slice().sort((x, y) => x.page - y.page || order[x.severity] - order[y.severity]).slice(0, 80).map(f => `p${f.page + 1} ${f.severity.toUpperCase()} ${f.rule}${f.id ? ' [' + f.id + ']' : ''}: ${f.message}`);
-      return [text(`Score ${r.score}/100: ${r.errors} errors, ${r.warnings} warnings, ${r.infos} suggestions.\n${lines.length ? lines.join('\n') : 'Nothing to fix.'}${r.findings.length > 80 ? `\n(+${r.findings.length - 80} more)` : ''}`)];
+      return [text(await auditText(doc, a.formal !== false))];
     },
   },
   {
@@ -493,6 +635,64 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
         const r = await render(normalizeDoc(sheet), { scale: 1, pages: 0, fmt: 'png' }); out.push(image(r.urls[0]));
       }
       return out;
+    },
+  },
+  {
+    name: 'resize_design',
+    description: 'Magic resize: make a copy of a design in another format (a preset such as ig, story, slide, a4v, a4h, poster, or width/height). mode "smart" (default): when a landscape page becomes portrait (slide to story, post or A4), the page is laid out again top to bottom in one column at a readable size (side-by-side columns stacked, header on top, footer at the bottom); otherwise every block (an add_visual diagram, or an element with what sits inside it) keeps its relative place and is scaled uniformly, so nothing is distorted. Full-bleed backgrounds stretch to the new edges. mode "fit" scales the whole page and centres it. Returns the new id, a preview and the design review of the copy, which lists what still needs a hand (text too small, overflow). The original is not changed.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, preset: { type: 'string' }, width: { type: 'number' }, height: { type: 'number' }, mode: { type: 'string', enum: ['smart', 'fit'] }, name: { type: 'string' }, preview_page: { type: 'number' } }, required: ['id'] },
+    async run(a) {
+      const { doc } = await readDesign(a.id);
+      let W = Math.round(+a.width || 0), H = Math.round(+a.height || 0);
+      if (a.preset) { const t = await getRenderer(); const pr = await serialized(() => evalIn(t.sessionId, `PRESETS.find(p => p.id === ${JSON.stringify(a.preset)}) || null`)); if (!pr || !pr.w) throw new Error(`Unknown or non-sized preset "${a.preset}". See get_schema for the ids.`); W = pr.w; H = pr.h; }
+      if (!(W > 0 && H > 0)) throw new Error('Give a preset or a positive width and height.');
+      const laid = relayout(JSON.parse(JSON.stringify(doc)), W, H, a.mode === 'fit' ? 'fit' : 'smart');
+      // diagrams made with add_visual are drawn again for their new box instead of shrinking (only if their texts were not edited)
+      for (let pi = 0; pi < laid.pages.length; pi++) {
+        const pg = laid.pages[pi], jobs = pg._rebuild || []; delete pg._rebuild;
+        for (const j of jobs) {
+          const old = pg.elements.filter(e => e.gid === j.gid), spec = old[0] && old[0].vspec; if (!spec) continue;
+          const t = await getRenderer(), slim = { name: laid.name, w: W, h: H, palette: laid.palette || [], pages: [{ bg: pg.bg, elements: pg.elements.filter(e => e.type === 'text' && e.gid !== j.gid).slice(0, 3) }] };
+          try {
+            const built = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(slim)}; migrate(d); doc = d; pageIdx = 0; sel = []; const spec = ${JSON.stringify({ ...spec, x: j.x, y: j.y, w: j.w, h: j.h })}; const T = vTheme(spec.theme); await Promise.all([T.head, T.body].flatMap(f => [400, 600, 700].map(w => fontReady(f, w)))); await document.fonts.ready; return buildVisual(spec).elements; })()`));
+            const prefix = String(old[0].id).replace(/-\d+$/, ''), at = pg.elements.indexOf(old[0]);
+            built.forEach((e, i) => { e.id = `${prefix}-${i + 1}`; e.gid = j.gid; });
+            pg.elements = pg.elements.filter(e => e.gid !== j.gid); pg.elements.splice(at, 0, ...built);
+          } catch { /* keep the scaled copy */ }
+        }
+      }
+      const next = normalizeDoc(laid);
+      next.name = a.name || `${doc.name} (${a.preset || `${W}x${H}`})`;
+      const id = newId(next.name), url = await previewOf(next, a.preview_page || 0); await writeDesign(id, next);
+      return [text(`Resized copy "${next.name}" (${W}x${H}, ${next.pages.length} page(s)).\nid: ${id}\neditor: ${editorUrl(id)}${notesOf(next)}\nReview of the copy:\n${await auditText(next, true, 25)}`), image(url)];
+    },
+  },
+  {
+    name: 'suggest_visuals',
+    description: 'Napkin-style choice: draw the same ideas as several kinds of diagram (up to 4 that fit the number and type of ideas, or the kinds you pass) on one contact sheet, without changing the design. Look at the sheet, pick the clearest, then call add_visual with that kind. Items are "Title: detail" strings, as in add_visual.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Design id (its size, palette and page background are used).' }, page: { type: 'number' }, items: { type: 'array', items: {} }, kinds: { type: 'array', items: { type: 'string' } }, theme: {}, w: { type: 'number', description: 'Box width the diagram will get (default: page width minus margins).' }, h: { type: 'number' } }, required: ['id', 'items'] },
+    async run(a) {
+      const { doc } = await readDesign(a.id);
+      const pi = a.page || 0; if (!doc.pages[pi]) throw new Error(`The design has no page ${pi}.`);
+      const t = await getRenderer();
+      const slim = { name: doc.name, w: doc.w, h: doc.h, palette: doc.palette || [], pages: [{ bg: doc.pages[pi].bg, elements: doc.pages[pi].elements.filter(e => e.type === 'text').slice(0, 3) }] };
+      const bw = Math.round(a.w || doc.w * .86), bh = Math.round(a.h || Math.min(doc.h * .6, bw * .62));
+      const built = await serialized(() => evalIn(t.sessionId, `(async () => { const d = ${JSON.stringify(slim)}; migrate(d); doc = d; pageIdx = 0; sel = [];
+        const items = ${JSON.stringify(a.items)}, want = ${JSON.stringify(a.kinds || null)}, kinds = (want || vSuggest(items)).filter(k => VISUAL_KINDS[k]).slice(0, 4);
+        const T = vTheme(${JSON.stringify(a.theme ?? null)}); await Promise.all([T.head, T.body].flatMap(f => [400, 600, 700].map(w => fontReady(f, w)))); await document.fonts.ready;
+        const out = []; for (const kind of kinds) { try { const r = buildVisual({ kind, items, theme: ${JSON.stringify(a.theme ?? null)}, x: 0, y: 0, w: ${bw}, h: ${bh} }); out.push({ kind, name: VISUAL_KINDS[kind].name, elements: r.elements }); } catch (e) { out.push({ kind, error: e.message }); } }
+        return out; })()`));
+      const ok = built.filter(b => b.elements), cols = ok.length > 1 ? 2 : 1, rows = Math.ceil(ok.length / cols), pad = Math.round(bw * .06), label = Math.round(Math.max(18, bw / 40));
+      if (!ok.length) throw new Error(`No diagram fits these items: ${built.map(b => `${b.kind}: ${b.error}`).join('; ') || 'try other kinds'}.`);
+      const cellW = bw + pad * 2, cellH = bh + pad * 2 + label * 2;
+      const sheet = { name: 'visuals', w: cellW * cols, h: cellH * rows, pages: [{ bg: doc.pages[pi].bg && typeof doc.pages[pi].bg === 'string' ? doc.pages[pi].bg : '#ffffff', elements: ok.flatMap((b, i) => {
+        const cx = (i % cols) * cellW, cy = Math.floor(i / cols) * cellH;
+        return [{ type: 'text', text: `${i + 1}. ${b.kind} (${b.name})`, x: cx + pad, y: cy + pad * .6, w: bw, size: label, weight: 700, font: 'Inter', color: '#5b4de8' },
+          ...b.elements.map(e => ({ ...e, x: e.x + cx + pad, y: e.y + cy + pad + label * 2 }))];
+      }) }] };
+      const r = await render(normalizeDoc(sheet), { scale: Math.min(1, 1600 / Math.max(sheet.w, sheet.h)), pages: 0, fmt: 'png' });
+      const failed = built.filter(b => b.error).map(b => `${b.kind}: ${b.error}`);
+      return [text(`${ok.length} option(s) for the same ideas: ${ok.map((b, i) => `${i + 1}. ${b.kind}`).join(', ')}.${failed.length ? `\nNot possible: ${failed.join('; ')}` : ''}\nPick one and call add_visual with that kind (box w=${bw}, h=${bh} fits what you see).`), image(r.urls[0])];
     },
   },
   {

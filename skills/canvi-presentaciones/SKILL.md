@@ -5,7 +5,7 @@ description: Hace presentaciones, infografías y documentos formales en Canvi (e
 
 # Presentaciones formales en Canvi
 
-Canvi es el editor propio del usuario, no Canva. Se maneja con las herramientas `mcp__plugin_canvi_canvi__*`: `get_schema`, `create_design`, `add_visual`, `audit_design`, `edit_design`, `read_design`, `export_design`, `open_editor`.
+Canvi es el editor propio del usuario, no Canva. Se maneja con las herramientas `mcp__plugin_canvi_canvi__*`: `get_schema`, `create_design`, `suggest_visuals`, `add_visual`, `audit_design`, `edit_design`, `read_design`, `resize_design`, `export_design`, `open_editor`.
 
 Lo que hace que una presentación parezca de IA no es una fuente ni un color: es que todas las diapositivas se parecen, que cada título nombra un tema en vez de decir algo, que sobra texto, que los datos no tienen fuente y que hay adornos sin función. Esta skill ataca esas causas en el orden en que aparecen.
 
@@ -18,7 +18,7 @@ Lo que hace que una presentación parezca de IA no es una fuente ni un color: es
 
 ## Qué visual usar (la parte tipo Napkin)
 
-Elige por lo que el contenido hace, no por lo que se ve bien. Con `add_visual` pasas las ideas como `"Título: detalle"` y Canvi dibuja formas y textos editables. Si omites `kind`, escoge uno según las ideas.
+Elige por lo que el contenido hace, no por lo que se ve bien. Con `add_visual` pasas las ideas como `"Título: detalle"` y Canvi dibuja formas y textos editables. Si omites `kind`, escoge uno según las ideas. Si dudas entre dos, `suggest_visuals` dibuja las mismas ideas en hasta cuatro esquemas en una sola hoja para comparar.
 
 | El contenido es... | `kind` |
 |---|---|
@@ -43,6 +43,7 @@ Para esquemas más complejos que estos (arquitectura, flujos con ramas, UML, San
 - Cada gráfico y cada tabla llevan debajo una línea "Fuente: …" o "Elaboración propia".
 - Tablas con `style: "booktabs"` (tres líneas, sin relleno), columnas numéricas alineadas a la derecha (es automático) y `colW` si una columna necesita más aire.
 - Un solo color de acento para lo que importa; el segundo, solo para contrastar.
+- Si un gráfico necesita varios colores, usa la paleta Okabe-Ito (#E69F00, #56B4E9, #009E73, #F0E442, #0072B2, #D55E00, #CC79A7): la revisión avisa cuando dos colores se confunden con daltonismo (protanopía, deuteranopía o tritanopía).
 
 ## Cómo se arma
 
@@ -51,7 +52,7 @@ Para esquemas más complejos que estos (arquitectura, flujos con ramas, UML, San
 3. Cambia textos con `edit_design` (`replace_text`, `update_element`). Añade o rehace esquemas con `add_visual`. Quita diapositivas que sobren con `delete_page`.
 4. **Alterna las distribuciones.** Entre dos diapositivas contiguas no repitas la misma: una con una cifra grande, otra con tabla, otra con esquema, otra con gráfico y lectura al lado, una con una frase sola. Una diapositiva de aire entre bloques.
 5. `audit_design`. Corrige todos los errores y avisos y vuelve a correrla. Las sugerencias son criterio: acéptalas o descártalas con una razón.
-6. `export_design` a PNG y mira las páginas (el Read de PDF por páginas no funciona en esta PC). Comprueba que nada se pise y que lo importante se lea desde el fondo de un salón.
+6. `export_design` a PNG y mira las páginas (el Read de PDF por páginas no funciona en esta PC). Comprueba que nada se pise y que lo importante se lea desde el fondo de un salón. Para entregar, `export_design` a `pdf`: sale vectorial y con texto seleccionable, así el docente puede buscar y copiar.
 7. Ofrece `open_editor` para el ajuste a mano.
 
 ## Texto de las diapositivas
@@ -75,6 +76,7 @@ Datos propios y específicos, un título que dice algo, figuras reales del proye
 ## Límites que conviene recordar
 
 - Canvi es local (PC). No funciona en sesiones en la nube ni en claude.ai.
-- Los PDF de Canvi son imágenes de las páginas: el texto no se puede seleccionar.
+- Los PDF de Canvi son vectoriales y el texto se puede seleccionar; las fotos van como imagen. `vector: false` da el PDF antiguo de imágenes.
+- Si piden la misma pieza en otro formato (diapositiva a historia, post o A4), `resize_design` hace una copia reacomodada; revisa lo que marque su revisión.
 - Las fuentes vienen de Google Fonts y requieren internet.
 - Un `add_visual` coloca elementos agrupados; para retocar una parte, desagrupa en el editor o usa `update_element` con los ids `<nombre>-N`.

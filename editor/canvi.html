@@ -204,7 +204,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .layer.dragging{opacity:.4}
 .layer.over{box-shadow:inset 0 2px 0 var(--accent)}
 .tile[draggable=true],.card-btn[draggable=true]{cursor:grab}
-.stage-inner{min-width:100%;min-height:100%;display:flex;flex-direction:column;align-items:center;padding:28px 40px 120px;gap:14px}
+.stage-inner{min-width:100%;min-height:100%;display:flex;flex-direction:column;align-items:center;padding:28px 40px 40px;gap:14px}
 .pagehead{display:flex;align-items:center;gap:4px;width:var(--pw,600px);max-width:100%;color:var(--muted);font-size:12px}
 .pagehead .btn{height:28px;padding:0 6px;color:var(--muted)}
 .pagehead .btn:hover{color:var(--fg)}
@@ -216,12 +216,15 @@ canvas.cv{display:block;touch-action:none;cursor:default}
 .dim-tag{position:absolute;background:var(--fg);color:var(--bg);font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;font-variant-numeric:tabular-nums;white-space:nowrap;z-index:3}
 .addpage{display:flex;align-items:center;gap:8px;border:1.5px dashed var(--line);border-radius:10px;padding:10px 16px;color:var(--muted);width:var(--pw,600px);max-width:100%;justify-content:center}
 .addpage:hover{border-color:var(--accent);color:var(--accent)}
-.float-tools{position:absolute;right:max(16px,env(safe-area-inset-right,0px));bottom:16px;display:flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:var(--pop);z-index:4}
+/* Barra de zoom y páginas: fija debajo del lienzo, fuera de la zona que hace scroll, para que no tape el diseño al acercar */
+.stagecol{display:flex;flex-direction:column;min-width:0;min-height:0}
+.stagecol .stage{flex:1}
+.float-tools{flex:none;display:flex;gap:6px;align-items:center;justify-content:flex-end;background:var(--panel);border-top:1px solid var(--line);padding:4px max(12px,env(safe-area-inset-right,0px)) 4px 12px}
 .float-tools .btn{height:30px;padding:0 8px;font-size:12px}
 .float-tools .btn.icon{width:30px}
 
 /* Tira de páginas */
-.pagestrip{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);display:none;gap:10px;padding:10px max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px));overflow-x:auto;z-index:5}
+.pagestrip{flex:none;background:var(--panel);border-top:1px solid var(--line);display:none;gap:10px;padding:10px max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px));overflow-x:auto;z-index:5}
 .pagestrip.open{display:flex}
 .pthumb{flex:none;border:2px solid transparent;border-radius:8px;padding:3px;background:var(--panel2);display:flex;flex-direction:column;gap:3px;align-items:center;font-size:11px;color:var(--muted)}
 .pthumb canvas{display:block;height:64px;width:auto;box-shadow:0 1px 4px rgba(0,0,0,.25)}
@@ -295,8 +298,8 @@ canvas.cv{display:block;touch-action:none;cursor:default}
 @media (max-width: 900px){
   :root{--top:48px;--ctx:44px;--panel-w:100%}
   .main{grid-template-columns:1fr;grid-template-rows:1fr 62px}
-  .stage{grid-row:1;grid-column:1}
-  .stage-inner{padding:16px 16px 90px;gap:10px}
+  .stagecol{grid-row:1;grid-column:1}
+  .stage-inner{padding:16px 16px 24px;gap:10px}
   .rail{grid-row:2;grid-column:1;flex-direction:row;justify-content:flex-start;border-right:0;border-top:1px solid var(--line);padding-block:4px;overflow-x:auto;overflow-y:hidden;gap:0;
     padding-bottom:calc(4px + env(safe-area-inset-bottom,0px));padding-left:max(6px,env(safe-area-inset-left,0px));padding-right:max(6px,env(safe-area-inset-right,0px))}
   .rail button{width:62px;height:52px;font-size:10px}
@@ -305,8 +308,6 @@ canvas.cv{display:block;touch-action:none;cursor:default}
     padding-left:max(0px,env(safe-area-inset-left,0px));padding-right:max(0px,env(safe-area-inset-right,0px))}
   .top .hide-m,.ctxbar .hide-m{display:none}
   .doc-name{flex-basis:120px}
-  .float-tools{bottom:calc(70px + env(safe-area-inset-bottom,0px))}
-  .pagestrip{bottom:calc(62px + env(safe-area-inset-bottom,0px))}
   .popover{left:8px !important;right:8px;width:auto;top:auto !important;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
 }
 
@@ -355,8 +356,11 @@ canvas.cv{display:block;touch-action:none;cursor:default}
       <div class="panel-body" id="panelBody"></div>
     </aside>
 
+    <div class="stagecol">
     <div class="stage" id="stage">
       <div class="stage-inner" id="stageInner"></div>
+    </div>
+      <div class="pagestrip" id="pagestrip"></div>
       <div class="float-tools">
         <button class="btn icon" id="pagesToggle" title="Ver páginas"></button>
         <span class="sep"></span>
@@ -365,7 +369,6 @@ canvas.cv{display:block;touch-action:none;cursor:default}
         <button class="btn icon" id="zoomIn2" title="Acercar"></button>
         <button class="btn" id="zoomFit2" title="Ajustar">Ajustar</button>
       </div>
-      <div class="pagestrip" id="pagestrip"></div>
     </div>
   </div>
 </div>
@@ -567,6 +570,34 @@ async function searchIcons(q, { limit = 32, prefixes } = {}) {
   const run = async term => { const u = new URL('https://api.iconify.design/search'); u.searchParams.set('query', term); u.searchParams.set('limit', String(Math.min(Math.max(limit, 32), 999))); if (prefixes) u.searchParams.set('prefixes', prefixes); const j = await (await fetch(u)).json(); return (j.icons || []).slice(0, limit); };
   const t = iconWords(q); let icons = await run(t); if (!icons.length && t !== q) icons = await run(q);
   return icons;
+}
+/* Fotos con licencia abierta, sin clave: Openverse (CC BY, BY-SA, CC0, dominio público) y Wikimedia Commons. Cada resultado trae el crédito que hay que poner en el diseño. */
+const OPEN_LICENSE = /^(cc0|pdm|public domain|cc by(-sa)?( \d(\.\d)?)?|cc-by(-sa)?(-\d(\.\d)?)?)$/i;
+const stripTags = s => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+async function searchPhotos(q, { limit = 24, source = 'all' } = {}) {
+  const en = iconWords(q), per = Math.min(Math.max(limit, 1), 50), jobs = [];
+  if (source !== 'wikimedia') jobs.push((async () => {
+    const u = new URL('https://api.openverse.org/v1/images/'); u.searchParams.set('q', q); u.searchParams.set('license', 'by,by-sa,cc0,pdm'); u.searchParams.set('page_size', String(per)); u.searchParams.set('mature', 'false');
+    const j = await (await fetch(u)).json();
+    return (j.results || []).map(r => { const lic = r.license === 'cc0' ? 'CC0' : r.license === 'pdm' ? 'Dominio público' : `CC ${r.license.toUpperCase()} ${r.license_version || ''}`.trim();
+      return { src: r.url, thumb: r.thumbnail || r.url, w: r.width || 0, h: r.height || 0, title: stripTags(r.title) || 'Sin título', author: stripTags(r.creator) || 'autor desconocido', license: lic, page: r.foreign_landing_url, source: 'Openverse' }; });
+  })());
+  if (source !== 'openverse') jobs.push((async () => {
+    const u = new URL('https://commons.wikimedia.org/w/api.php'); Object.entries({ action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrsearch: `${en} filetype:bitmap`, gsrlimit: String(per), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1600' }).forEach(([k, v]) => u.searchParams.set(k, v));
+    const j = await (await fetch(u, { headers: { 'Api-User-Agent': 'Canvi/1.3 (local design editor)' } })).json();
+    return Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index).map(p => { const ii = (p.imageinfo || [])[0]; if (!ii) return null; const m = ii.extmetadata || {}, lic = stripTags(m.LicenseShortName && m.LicenseShortName.value);
+      if (!OPEN_LICENSE.test(lic)) return null;
+      return { src: ii.thumburl || ii.url, thumb: ii.thumburl || ii.url, w: ii.thumbwidth || ii.width, h: ii.thumbheight || ii.height, title: stripTags(m.ObjectName && m.ObjectName.value) || p.title.replace(/^File:|\.\w+$/g, ''), author: stripTags(m.Artist && m.Artist.value).slice(0, 80) || 'autor desconocido', license: lic, page: ii.descriptionurl, source: 'Wikimedia Commons' }; }).filter(Boolean);
+  })());
+  const all = (await Promise.allSettled(jobs)).flatMap(r => r.status === 'fulfilled' ? r.value : []);
+  const mixed = []; const [a = [], b = []] = [all.filter(p => p.source === 'Openverse'), all.filter(p => p.source !== 'Openverse')];
+  for (let i = 0; mixed.length < limit && (i < a.length || i < b.length); i++) { if (a[i]) mixed.push(a[i]); if (b[i] && mixed.length < limit) mixed.push(b[i]); }
+  return mixed.map(p => ({ ...p, credit: `${p.title}, ${p.author}, ${p.license} (${p.source})` }));
+}
+/** Descarga una foto como data URL para que el diseño no dependa del sitio de origen (y el lienzo se pueda exportar). */
+async function photoData(p) {
+  for (const u of [p.src, p.thumb]) { try { const r = await fetch(u); if (!r.ok) continue; const b = await r.blob(); if (!b.type.startsWith('image/')) continue; return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); }); } catch (e) { /* prueba la miniatura */ } }
+  throw new Error('No se pudo descargar la foto (el sitio de origen no lo permite). Prueba otra.');
 }
 async function fetchIconify(name) {
   const [prefix, icon] = String(name).split(':'); if (!prefix || !icon) throw new Error(`Icon "${name}" must look like prefix:name, e.g. lucide:microscope.`);
@@ -1750,9 +1781,15 @@ window.addEventListener('keydown', e => {
 const rail = $('#rail'), panel = $('#panel'), panelBody = $('#panelBody'), panelTitle = $('#panelTitle'), ctxbar = $('#ctxbar'), popover = $('#popover');
 let vzText = ['Recoger: Se toma la muestra', 'Procesar: Se filtra y se amplifica la señal', 'Interpretar: Se compara con el umbral'].join('\n'), vzTheme = 'auto', vzOpts = null, vzReport = null;
 let tab = 'tpl', subPanel = null, tplCat = 'Todos', fontQuery = '', fontKind = 'Todas';
-let icoQuery = '', icoList = [], moreFonts = [], moreFontsKey = '';
+let icoQuery = '', icoList = [], moreFonts = [], moreFontsKey = '', photoQuery = '', photoList = [];
 const CAT_ES = { 'sans-serif': 'Sans', serif: 'Serif', display: 'Display', handwriting: 'Manuscrita', monospace: 'Mono', other: 'Otra' };
 const icoTiles = () => icoList.map(n => { const [p, i] = n.split(':'); return `<button class="tile" data-ico="${esc(n)}" title="${esc(n)}"><img src="https://api.iconify.design/${encodeURIComponent(p)}/${encodeURIComponent(i)}.svg" width="32" height="32" alt="" loading="lazy"></button>`; }).join('');
+const photoTiles = () => photoList.map((p, i) => `<button data-photo="${i}" title="${esc(p.credit)}"><img src="${esc(p.thumb)}" alt="${esc(p.title)}" width="96" height="96" loading="lazy"></button>`).join('');
+async function addPhoto(p) {
+  toast('Descargando foto…');
+  try { const src = await photoData(p); const im = new Image(); im.onload = () => { imgCache.set(src, im); addImage(src, { w: im.naturalWidth, h: im.naturalHeight }); const el = selEl(); if (el && el.type === 'image' && el.src === src) { el.credit = p.credit; commit(); } toast('Crédito: ' + p.credit); }; im.src = src; }
+  catch (e) { toast(e.message); }
+}
 const moreFontsHtml = () => { const el = selEl(); return moreFonts.map(f => `<button data-font="${esc(f.family)}" class="${el && el.font === f.family ? 'on' : ''}" style="font-family:'${esc(f.family)}'">${esc(f.family)}<small>${CAT_ES[f.category] || 'Sans'}</small></button>`).join('') || (moreFontsKey === fontQuery.trim() + '|' + fontKind ? '<p class="hint">Ninguna otra fuente coincide.</p>' : '<p class="hint">Buscando…</p>'); };
 async function addIcon(name) {
   try { const r = await fetchIconify(name); const s = Math.round(Math.min(doc.w, doc.h) * .18); addEl(mk('graphic', { w: s, h: Math.round(s * r.svgH / r.svgW), path: '', icon: name, ...r, fill: (doc.palette && doc.palette[1]) || '#1b1d2a' })); }
@@ -1818,7 +1855,9 @@ const PANELS = {
       <h3>Estilos de texto</h3><div class="stack"><button class="card-btn" data-add-text="title"><span style="font:700 22px Montserrat">Aa</span><span>Añadir un título<small>Grande y en negrita</small></span></button><button class="card-btn" data-add-text="sub"><span style="font:600 17px Montserrat">Aa</span><span>Añadir un subtítulo<small>Mediano, para secciones</small></span></button><button class="card-btn" data-add-text="body"><span style="font:400 14px 'Open Sans'">Aa</span><span>Añadir un poco de texto<small>Texto corrido</small></span></button></div>
       <h3>Combinaciones de fuentes</h3><div class="stack">${FONT_COMBOS.map(p => `<button class="combo" data-pair="${p[0]}|${p[1]}"><b style="font-family:'${p[0]}'">${p[2]}</b><span style="font-family:'${p[1]}'">${p[0]} + ${p[1]}</span></button>`).join('')}</div>`;
   },
-  upload() { return `<label class="drop" id="drop">${icon('upload')}<br>Arrastra imágenes aquí o <u>elige archivos</u><input type="file" id="imgFile2" accept="image/*" multiple></label><div class="img-grid" id="imgGrid">${uploads.map((u, i) => `<button data-up="${i}" title="Añadir ${esc(u.name)}"><img src="${u.src}" alt="${esc(u.name)}" width="96" height="96" loading="lazy"></button>`).join('')}</div><p class="hint">Si tienes un marco seleccionado, la imagen se coloca dentro. Las imágenes quedan dentro del diseño y viajan en el archivo .json.</p>`; },
+  upload() { return `<label class="drop" id="drop">${icon('upload')}<br>Arrastra imágenes aquí o <u>elige archivos</u><input type="file" id="imgFile2" accept="image/*" multiple></label><div class="img-grid" id="imgGrid">${uploads.map((u, i) => `<button data-up="${i}" title="Añadir ${esc(u.name)}"><img src="${u.src}" alt="${esc(u.name)}" width="96" height="96" loading="lazy"></button>`).join('')}</div><p class="hint">Si tienes un marco seleccionado, la imagen se coloca dentro. Las imágenes quedan dentro del diseño y viajan en el archivo .json.</p>
+      <h3>Fotos con licencia abierta</h3><div class="search">${icon('image')}<input id="photoSearch" placeholder="Buscar fotos: mitocondria, bosque, laboratorio…" aria-label="Buscar fotos en Openverse y Wikimedia Commons" value="${esc(photoQuery)}"></div>
+      <div class="img-grid" id="photoGrid">${photoTiles()}</div><p class="hint" id="photoHint">Openverse y Wikimedia Commons, solo CC BY, BY-SA, CC0 y dominio público. Cada foto guarda su crédito; ponlo visible en el diseño.</p>`; },
   draw() {
     return `<div class="seg">${[['pen', 'Bolígrafo'], ['marker', 'Marcador'], ['highlighter', 'Resaltador']].map(t => `<button data-tool="${t[0]}" class="${drawTool.tool === t[0] ? 'on' : ''}">${icon(t[0])}${t[1]}</button>`).join('')}</div>
       <div class="ctl"><label>Grosor <output>${drawTool.size}</output></label><input type="range" id="drawSize" min="1" max="60" value="${drawTool.size}"></div>
@@ -1926,7 +1965,13 @@ function bindPanel(name) {
     B.querySelector('#elSearch').addEventListener('input', e => { const q = e.target.value.toLowerCase(); B.querySelectorAll('.tile').forEach(t => t.style.display = t.textContent.toLowerCase().includes(q) || (t.title || '').toLowerCase().includes(q) ? '' : 'none'); B.querySelectorAll('h3').forEach(h => { let n = h.nextElementSibling; h.style.display = n && Array.from(n.children).some(c => c.style.display !== 'none') ? '' : 'none'; }); });
   }
   if (name === 'text' || name === 'styles') { B.querySelectorAll('[data-add-text]').forEach(b => b.onclick = () => addText(b.dataset.addText)); B.querySelectorAll('[data-pair]').forEach(b => b.onclick = () => { const [h, d] = b.dataset.pair.split('|'); applyFonts(h, d); }); B.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => applyPalette(PALETTES[+b.dataset.pal].c)); const sh = B.querySelector('#shufflePal'); if (sh) sh.onclick = () => { const p = doc.palette && doc.palette.length === 5 ? doc.palette.slice() : PALETTES[0].c.slice(); const mid = p.slice(1, 4); mid.push(mid.shift()); applyPalette([p[0], ...mid, p[4]]); }; }
-  if (name === 'upload') { const drop = B.querySelector('#drop'); ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); })); ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); })); drop.addEventListener('drop', e => readFiles(e.dataTransfer.files)); B.querySelector('#imgFile2').addEventListener('change', e => { readFiles(e.target.files); e.target.value = ''; }); B.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const u = uploads[+b.dataset.up]; addImage(u.src, u); }); }
+  if (name === 'upload') { const drop = B.querySelector('#drop'); ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); })); ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); })); drop.addEventListener('drop', e => readFiles(e.dataTransfer.files)); B.querySelector('#imgFile2').addEventListener('change', e => { readFiles(e.target.files); e.target.value = ''; }); B.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const u = uploads[+b.dataset.up]; addImage(u.src, u); });
+    const ph = B.querySelector('#photoSearch'), phGrid = B.querySelector('#photoGrid'), phHint = B.querySelector('#photoHint'); let phT;
+    const bindPh = () => phGrid.querySelectorAll('[data-photo]').forEach(b => b.onclick = () => addPhoto(photoList[+b.dataset.photo])); bindPh();
+    const phGo = () => { const q = ph.value.trim(); photoQuery = q; if (q.length < 2) return; phHint.textContent = 'Buscando…';
+      searchPhotos(q, { limit: 24 }).then(list => { if (photoQuery !== q) return; photoList = list; phGrid.innerHTML = photoTiles(); bindPh(); phHint.textContent = list.length ? `${list.length} fotos para «${q}». Clic para añadir; el crédito queda guardado en la foto.` : 'Sin resultados. Prueba otra palabra o en inglés.'; })
+        .catch(() => { phHint.textContent = 'No se pudo conectar con Openverse ni Wikimedia (¿sin internet?).'; }); };
+    ph.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(phT); phGo(); } }); ph.addEventListener('input', () => { clearTimeout(phT); phT = setTimeout(phGo, 600); }); }
   if (name === 'draw') { B.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { drawTool.tool = b.dataset.tool; renderPanel(); }); B.querySelector('#drawSize').addEventListener('input', e => { drawTool.size = +e.target.value; e.target.previousElementSibling.querySelector('output').textContent = drawTool.size; }); B.querySelectorAll('[data-dc]').forEach(b => b.onclick = () => { drawTool.color = b.dataset.dc; renderPanel(); }); B.querySelector('#drawColor').addEventListener('input', e => { drawTool.color = e.target.value; }); B.querySelector('#drawDone').onclick = () => { setMode('select'); openTab('elements'); }; }
   if (name === 'position' || name === 'props') {
     B.querySelectorAll('[data-ord]').forEach(b => b.onclick = () => reorder({ fwd: 'up', bwd: 'down', front: 'front', back: 'back' }[b.dataset.ord])); B.querySelectorAll('[data-al]').forEach(b => b.onclick = () => alignSel(b.dataset.al)); B.querySelectorAll('[data-dist]').forEach(b => b.onclick = () => distribute(b.dataset.dist));
@@ -2530,6 +2575,10 @@ function auditDesign(d, opts) {
     if (!E.length) add(pi, null, 'vacia', 'warn', `La página ${pi + 1} está vacía.`);
     // marcadores de posición
     E.forEach(e => { const t = String(e.text || ''); if (t && PLACEHOLDER_RE.test(t.trim()) && ['text', 'shape'].includes(e.type)) add(pi, e.id, 'relleno', 'error', `Texto de relleno sin reemplazar: "${t.slice(0, 50)}".`); if (e.type === 'image' && !e.src) add(pi, e.id, 'imagen-vacia', 'error', 'Marco de imagen sin foto.'); });
+    // crédito de fotos con licencia abierta (search_assets / panel Subir): el autor o la licencia tiene que verse en el diseño
+    const pageText = E.map(e => String(e.text || '')).join(' ').toLowerCase(), allText = d.pages.flatMap(p => p.elements.map(e => String(e.text || ''))).join(' ').toLowerCase();
+    E.filter(e => e.type === 'image' && e.credit).forEach(e => { const au = String(e.credit).split(', ')[1] || ''; const seen = t => (au && au !== 'autor desconocido' && t.includes(au.toLowerCase().slice(0, 24))) || /cc[ -]?(by|0)|dominio público|public domain|wikimedia|openverse/.test(t);
+      if (!seen(pageText) && !seen(allText)) add(pi, e.id, 'credito-foto', 'warn', `Falta el crédito visible de la foto: "${e.credit}". Ponlo en letra pequeña junto a la foto o en una página de créditos.`); });
     // tamaños
     T.forEach(e => { const foot = e.y > H * .9 || /fuente|figura|tabla|elaboración/i.test(e.text); const lim = foot ? minBody * .72 : minBody; if (e.size < lim) add(pi, e.id, 'texto-pequeno', e.size < lim * .8 ? 'error' : 'warn', `Texto de ${Math.round(e.size)} px (mínimo cómodo ${Math.round(lim)} px): "${String(e.text).slice(0, 40)}".`); });
     // exceso de texto

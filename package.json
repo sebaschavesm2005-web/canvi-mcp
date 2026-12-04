@@ -8,6 +8,8 @@
   },
   "files": [
     "server.mjs",
+    "pptx.mjs",
+    "extras.mjs",
     "editor/",
     "app/",
     "commands/",

@@ -17,6 +17,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildPptx } from './pptx.mjs';
+import { patternDataUrl, PATTERNS, applyBrand } from './extras.mjs';
 
 const VERSION = '1.3.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +27,8 @@ const ROOT = process.env.CANVI_DIR || path.join(os.homedir(), 'Canvi');
 const DESIGNS = path.join(ROOT, 'designs');
 const EXPORTS = path.join(ROOT, 'exports');
 const TRASH = path.join(ROOT, 'trash');
+const BRANDS = path.join(ROOT, 'brands.json');
+const readBrands = async () => { try { return JSON.parse(await fsp.readFile(BRANDS, 'utf8')); } catch { return {}; } };
 for (const d of [DESIGNS, EXPORTS, TRASH]) fs.mkdirSync(d, { recursive: true });
 
 const log = (...a) => console.error('[canvi]', ...a);
@@ -58,6 +62,7 @@ async function listDesigns() {
 
 /* ------------------------------------------------------------- doc helpers */
 const uid = () => crypto.randomBytes(4).toString('hex');
+const isHex = c => /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(c || ''));
 const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
 /** A local path (absolute, relative to the working folder, or file://) becomes a data URL so the design file is self-contained. */
 function localImageToData(src) {
@@ -76,7 +81,7 @@ function normalizeElement(el, taken) {
   const o = { x: 0, y: 0, w: 200, h: 100, rot: 0, opacity: 1, locked: false, hidden: false, gid: '', ...el };
   if (o.type === 'graphic' && el.h == null) o.h = o.w; // icons keep their aspect ratio; the render adjusts h to the icon's own proportions
   if (!o.id || taken.has(o.id)) o.id = uid();
-  if (o.type === 'image' && typeof o.src === 'string' && o.src && !/^(https?:|data:)/i.test(o.src)) o.src = localImageToData(o.src);
+  if (o.type === 'image' && typeof o.src === 'string' && o.src && !/^(https?:|data:|brand:)/i.test(o.src)) o.src = localImageToData(o.src);
   taken.add(o.id); return o;
 }
 function normalizeDoc(d) {
@@ -88,6 +93,39 @@ function normalizeDoc(d) {
   return out;
 }
 const allElements = d => d.pages.flatMap((pg, pi) => pg.elements.map(el => ({ el, pi })));
+/** Elements {type:"math", tex, size, color} become SVG images typeset with MathJax (loaded once in the renderer); tex stays on the element. */
+async function mathToImages(d) {
+  const items = allElements(d).filter(({ el }) => el.type === 'math' || (el.tex && el.type === 'image' && !el.src)).map(({ el }) => el);
+  if (!items.length) return;
+  const t = await getRenderer();
+  const out = await serialized(() => evalIn(t.sessionId, `(async items => {
+    if (!window.MathJax || !MathJax.tex2svg) { window.MathJax = { svg: { fontCache: 'none' }, startup: { typeset: false } }; await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js'; s.onload = res; s.onerror = () => rej(new Error('MathJax did not load (no internet?).')); document.head.appendChild(s); }); await MathJax.startup.promise; }
+    return items.map(it => { const svg = MathJax.tex2svg(it.tex, { display: true }).querySelector('svg'); if (svg.querySelector('[data-mjx-error]')) return { error: svg.querySelector('[data-mjx-error]').getAttribute('data-mjx-error') };
+      const ex = it.size * 0.5, w = parseFloat(svg.getAttribute('width')) * ex, h = parseFloat(svg.getAttribute('height')) * ex; svg.setAttribute('width', w.toFixed(1)); svg.setAttribute('height', h.toFixed(1)); svg.removeAttribute('style');
+      return { w, h, svg: new XMLSerializer().serializeToString(svg).replace(/currentColor/g, it.color) }; });
+  })(${JSON.stringify(items.map(el => ({ tex: String(el.tex || ''), size: +el.size || 40, color: isHex(el.color) ? el.color : '#1b1d2a' })))})`));
+  items.forEach((el, i) => {
+    const r = out[i]; if (r.error) throw new Error(`Equation ${el.id}: ${r.error}`);
+    const k = el.type === 'math' && el.w && el.w !== 200 ? el.w / r.w : 1; // 200 = default width when none was given
+    Object.assign(el, { type: 'image', tex: String(el.tex), mathSize: +el.size || 40, mathColor: isHex(el.color) ? el.color : '#1b1d2a', src: `data:image/svg+xml;base64,${Buffer.from(r.svg).toString('base64')}`, w: Math.round(r.w * k), h: Math.round(r.h * k) });
+    delete el.size; delete el.color;
+  });
+}
+/** https images are downloaded into the design (data URL): the file stays self-contained and the canvas can be exported (a remote image without CORS would block it). */
+async function embedRemoteImages(d) {
+  const notes = [], brands = allElements(d).some(({ el }) => /^brand:/i.test(el.src || '')) ? await readBrands() : {};
+  allElements(d).forEach(({ el }) => { if (/^brand:/i.test(el.src || '')) { const k = brands[el.src.slice(6)]; if (!k || !k.logo) throw new Error(`No logo saved in brand kit "${el.src.slice(6)}". See brand_kit.`); el.src = k.logo; } });
+  await Promise.all(allElements(d).filter(({ el }) => el.type === 'image' && /^https?:/i.test(el.src || '')).map(async ({ el }) => {
+    try {
+      const r = await fetch(el.src, { headers: { 'User-Agent': `Canvi/${VERSION} (local design editor)` }, signal: AbortSignal.timeout(20000) });
+      const type = (r.headers.get('content-type') || '').split(';')[0];
+      if (!r.ok || !type.startsWith('image/')) throw new Error(`HTTP ${r.status} ${type}`);
+      const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 12 * 1024 * 1024) throw new Error('larger than 12 MB');
+      el.src = `data:${type};base64,${buf.toString('base64')}`;
+    } catch (e) { notes.push(`image ${el.id}: could not download ${el.src} (${e.message}); it may not export.`); }
+  }));
+  return notes;
+}
 function findEl(d, id) { const r = allElements(d).find(x => x.el.id === id); if (!r) throw new Error(`No element with id "${id}". Use read_design to see the ids.`); return r; }
 function mergeInto(target, src) {
   for (const [k, v] of Object.entries(src)) {
@@ -123,11 +161,22 @@ function applyOps(d, ops) {
       }
       case 'add_page': { const pg = normalizeDoc({ pages: [{ bg: op.bg, title: op.title, elements: op.elements || [] }] }).pages[0]; if (op.bg == null) pg.bg = d.pages[0]?.bg || '#ffffff'; const i = op.index == null ? d.pages.length : Math.max(0, Math.min(d.pages.length, op.index)); d.pages.splice(i, 0, pg); notes.push(`${tag}: page added at ${i}`); break; }
       case 'delete_page': { if (d.pages.length < 2) throw new Error(`${tag}: a design needs at least one page.`); pageAt(op.page); d.pages.splice(op.page, 1); notes.push(`${tag}: page ${op.page} deleted`); break; }
-      case 'set_page': { const pg = pageAt(op.page); if (op.bg != null) pg.bg = op.bg; if (op.title != null) pg.title = op.title; notes.push(`${tag}: page ${op.page ?? 0} updated`); break; }
+      case 'set_page': {
+        const pg = pageAt(op.page); if (op.bg != null) pg.bg = op.bg; if (op.title != null) pg.title = op.title;
+        if (op.pattern !== undefined) {
+          const pid = `bg-pattern-${op.page ?? 0}`; pg.elements = pg.elements.filter(e => e.id !== pid);
+          if (op.pattern) {
+            const spec = typeof op.pattern === 'string' ? { kind: op.pattern } : op.pattern; if (!PATTERNS.includes(spec.kind)) throw new Error(`${tag}: pattern kind must be one of ${PATTERNS.join(', ')}.`);
+            if (!spec.colors) spec.colors = [isHex(pg.bg) ? pg.bg : '#ffffff', ...(d.palette || []).filter(isHex).slice(1, 4)];
+            pg.elements.unshift(normalizeElement({ id: pid, type: 'image', x: 0, y: 0, w: d.w, h: d.h, locked: true, pattern: spec, src: patternDataUrl(spec, d.w, d.h) }, taken));
+          }
+        }
+        notes.push(`${tag}: page ${op.page ?? 0} updated`); break;
+      }
       case 'resize_canvas': {
         const w = Math.round(+op.width), h = Math.round(+op.height); if (!(w > 0 && h > 0)) throw new Error(`${tag}: width and height must be positive.`);
         if (op.scale_content) { const fx = w / d.w, fy = h / d.h, fs_ = Math.min(fx, fy); allElements(d).forEach(({ el }) => { el.x *= fx; el.w *= fx; el.y *= fy; el.h *= fy; if (el.size) el.size *= fs_; if (el.strokeW) el.strokeW *= fs_; }); }
-        d.w = w; d.h = h; notes.push(`${tag}: canvas ${w}x${h}`); break;
+        d.w = w; d.h = h; allElements(d).forEach(({ el }) => { if (el.pattern) Object.assign(el, { x: 0, y: 0, w, h, src: patternDataUrl(el.pattern, w, h) }); }); notes.push(`${tag}: canvas ${w}x${h}`); break;
       }
       default: throw new Error(`${tag}: unknown operation. Valid: rename, replace_text, update_element, add_element, delete_element, reorder, add_page, delete_page, set_page, resize_canvas.`);
     }
@@ -258,10 +307,19 @@ const notesOf = doc => renderNotes.get(doc) || '';
 const dataB64 = u => u.slice(u.indexOf(',') + 1);
 const previewScale = d => Math.min(1, 900 / Math.max(d.w, d.h));
 
-function toPdf(urls, w, h) {
+/** Text of a page as boxes (text elements and shapes with text), for the PDF text layer and the PPTX export. */
+function textBoxes(doc, pi) {
+  return doc.pages[pi].elements.filter(el => !el.hidden && typeof el.text === 'string' && el.text.trim() && (el.type === 'text' || el.type === 'shape')).map(el => ({
+    id: el.id, type: el.type, x: +el.x || 0, y: +el.y || 0, w: +el.w || 100, h: +el.h || 40, rot: +el.rot || 0, text: el.upper ? el.text.toUpperCase() : el.text,
+    font: el.font || 'Inter', size: +el.size || (el.type === 'shape' ? 28 : 32), weight: +el.weight || (el.type === 'shape' ? 600 : 400), italic: !!el.italic,
+    color: typeof el.color === 'string' ? el.color : (el.type === 'shape' ? '#ffffff' : '#1b1d2a'), align: el.align || (el.type === 'shape' ? 'center' : 'left'), lineHeight: +el.lineHeight || 1.25 }));
+}
+/** PDF with one page per image. textLayers[i] (optional) are the text boxes of that page, laid over the image as invisible real text so the PDF can be searched and copied. */
+function toPdf(urls, w, h, textLayers = []) {
   return serialized(async () => {
     await getBrowser();
-    const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${w}px ${h}px;margin:0}*{margin:0}body{background:#fff}img{display:block;width:${w}px;height:${h}px;break-after:page}img:last-child{break-after:auto}</style>${urls.map(u => `<img src="${u}">`).join('')}`;
+    const layer = boxes => (boxes || []).map(b => `<div style="position:absolute;left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.type === 'shape' ? `height:${b.h}px;display:flex;align-items:center;justify-content:center;` : ''}font:${b.italic ? 'italic ' : ''}${b.weight} ${b.size}px/${b.lineHeight} ${JSON.stringify(b.font).replace(/"/g, "'")},sans-serif;text-align:${b.align};white-space:pre-wrap;overflow-wrap:break-word;transform:rotate(${b.rot}deg);color:transparent">${esc(b.text)}</div>`).join('');
+    const html = `<!doctype html><meta charset="utf-8"><style>@page{size:${w}px ${h}px;margin:0}*{margin:0}body{background:#fff}.pg{position:relative;width:${w}px;height:${h}px;overflow:hidden;break-after:page}.pg:last-child{break-after:auto}.pg img{display:block;width:${w}px;height:${h}px}</style>${urls.map((u, i) => `<div class="pg"><img src="${u}">${layer(textLayers[i])}</div>`).join('')}`;
     const t = await openTarget('about:blank');
     try {
       await evalIn(t.sessionId, `document.open(); document.write(${JSON.stringify(html)}); document.close(); Promise.all([...document.images].map(i => i.decode().catch(() => {}))).then(() => true)`);
@@ -489,7 +547,7 @@ const TOOLS = [
       const t = await getRenderer();
       const s = await serialized(() => evalIn(t.sessionId, `({ defaults: DEFAULTS, presets: PRESETS, fonts: FONTS, shapes: SHAPES.map(s => s[0]), icons: GRAPHICS.map(g => g[0]), textEffects: FX_KINDS.map(f => f[0]), templates: TEMPLATES.map(t => ({ id: t.id, name: t.name, category: t.cat, width: t.w, height: t.h })), visuals: Object.fromEntries(Object.entries(VISUAL_KINDS).map(([k, v]) => [k, { name: v.name, items: v.min + '-' + v.max, use: v.hint }])), visualThemes: Object.fromEntries(Object.entries(VTHEMES).map(([k, v]) => [k, { name: v.name, headFont: v.head, bodyFont: v.body, accent: v.accent, accent2: v.accent2, background: v.bg, ink: v.ink }])) })`));
       return [text(`Design = {name, w, h, palette:[hex...], pages:[{bg, title?, elements:[...]}]}. Elements are drawn in array order (last = on top). Common element props: id (optional, give readable ids like "title" so you can edit them later), type, x, y, w, h, rot (degrees), opacity (0-1), locked, hidden.
-Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, heart, arrowblock, plus, parallelogram, semicircle, bubble, arch, blob; "fill" and "color" accept a hex string or a gradient object; optional "text" inside the shape), text (text, font, size, weight, italic, align, color, lineHeight, letterSpacing, fx, fill = background box, h is ignored), line, image (src = https URL, data: URL or the path of a local png/jpg/webp/gif/svg file, which is embedded), graphic (icon: one of the built-in icon names below, or any Iconify icon as "prefix:name" such as "lucide:microscope" or "healthicons:dna" found with search_assets; fill colours it; give w and the height follows the icon), table (rows, cols, cells[row][col]; style: grid|clean|booktabs, colW:[relative widths], align:[left|right|center per column], long cell text wraps and numeric columns right-align), chart (kind: column|bar|line|area|pie|donut, data:[{label,value}], colors, title, highlight: label or index of the one mark to emphasise while the others turn gray, decimals, unit such as ' %', locale default 'es' so 7.3 prints as 7,3, centerText/centerSub inside a donut), draw (free hand). For schemes, processes, comparisons and timelines do not draw boxes by hand: call add_visual, which lays out ready-made editable diagrams (see the visuals and visualThemes below). Before delivering a deck call audit_design. Fonts: the list below loads at once; any other Google Fonts or Fontsource family also works by its exact name (find it with search_assets kind=fonts), loaded from the internet on first use. Use the defaults below for the full property list of each type.`),
+Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, heart, arrowblock, plus, parallelogram, semicircle, bubble, arch, blob; "fill" and "color" accept a hex string or a gradient object; optional "text" inside the shape), text (text, font, size, weight, italic, align, color, lineHeight, letterSpacing, fx, fill = background box, h is ignored), line, image (src = https URL, data: URL or the path of a local png/jpg/webp/gif/svg file; all are embedded in the design; credit = attribution text of a photo found with search_assets kind=photos, which audit_design checks is visible), graphic (icon: one of the built-in icon names below, or any Iconify icon as "prefix:name" such as "lucide:microscope" or "healthicons:dna" found with search_assets; fill colours it; give w and the height follows the icon), table (rows, cols, cells[row][col]; style: grid|clean|booktabs, colW:[relative widths], align:[left|right|center per column], long cell text wraps and numeric columns right-align), chart (kind: column|bar|line|area|pie|donut, data:[{label,value}], colors, title, highlight: label or index of the one mark to emphasise while the others turn gray, decimals, unit such as ' %', locale default 'es' so 7.3 prints as 7,3, centerText/centerSub inside a donut), draw (free hand), math (an equation: tex = LaTeX such as "\\Delta G = \\Delta H - T\\Delta S", size = text size in px (default 40), color; it is typeset with MathJax and stored as an image that keeps its tex; to change it, replace the element with a new math one). For schemes, processes, comparisons and timelines do not draw boxes by hand: call add_visual, which lays out ready-made editable diagrams (see the visuals and visualThemes below). Before delivering a deck call audit_design. Fonts: the list below loads at once; any other Google Fonts or Fontsource family also works by its exact name (find it with search_assets kind=fonts), loaded from the internet on first use. Use the defaults below for the full property list of each type.`),
         json(s)];
     },
   },
@@ -498,7 +556,7 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
     description: 'Create a new design and return a preview image. Give either width/height, a preset id, or a template id (see get_schema), plus the pages with their elements. Returns the design id, the editor link (the person can open it and edit by hand) and the measured height of every text box so you can check for overflow or overlap. Check the preview and fix problems with edit_design.',
     inputSchema: { type: 'object', properties: {
       name: { type: 'string' }, width: { type: 'number' }, height: { type: 'number' }, preset: { type: 'string', description: 'Preset id such as ig, story, slide, a4v, a4h, poster.' },
-      template: { type: 'string', description: 'Template id to start from (pages are ignored when given unless you also pass pages).' }, palette: { type: 'array', items: { type: 'string' } }, pages: PAGES_PROP } },
+      template: { type: 'string', description: 'Template id to start from (pages are ignored when given unless you also pass pages).' }, brand: { type: 'string', description: 'Brand kit name saved with brand_kit (default: the kit named "default" when it exists; "none" to skip). Fills the palette and the fonts the elements leave unset.' }, palette: { type: 'array', items: { type: 'string' } }, pages: PAGES_PROP } },
     async run(a) {
       let doc;
       if (a.template) {
@@ -515,10 +573,11 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
       }
       if (a.width) doc.w = a.width; if (a.height) doc.h = a.height;
       doc.name = a.name || doc.name || 'Untitled'; if (a.palette) doc.palette = a.palette;
-      doc = normalizeDoc(doc);
+      doc = applyBrand(doc, a.brand === 'none' ? null : (await readBrands())[a.brand || 'default'] || null);
+      doc = normalizeDoc(doc); await mathToImages(doc); const imgNotes = await embedRemoteImages(doc);
       const id = newId(doc.name), url = await previewOf(doc);
       await writeDesign(id, doc);
-      return [text(`Created "${doc.name}" (${doc.w}x${doc.h}, ${doc.pages.length} page(s)).\nid: ${id}\neditor: ${editorUrl(id)}\nText heights measured on render (use them to check overlaps): ${JSON.stringify(Object.fromEntries(allElements(doc).filter(x => x.el.type === 'text').map(x => [x.el.id, Math.round(x.el.h)])))}${notesOf(doc)}`), image(url)];
+      return [text(`Created "${doc.name}" (${doc.w}x${doc.h}, ${doc.pages.length} page(s)).\nid: ${id}\neditor: ${editorUrl(id)}\nText heights measured on render (use them to check overlaps): ${JSON.stringify(Object.fromEntries(allElements(doc).filter(x => x.el.type === 'text').map(x => [x.el.id, Math.round(x.el.h)])))}${notesOf(doc)}${imgNotes.length ? '\n- ' + imgNotes.join('\n- ') : ''}`), image(url)];
     },
   },
   {
@@ -536,23 +595,34 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
   },
   {
     name: 'edit_design',
-    description: 'Apply one or more operations to a design and return a preview. The editor picks up the change within a couple of seconds if the person has it open. Operations (field "op"): rename {name}; replace_text {find, replace, page?, id?}; update_element {id, set:{...props}} (nested objects like fx are merged); add_element {page?, element, index?}; delete_element {id}; reorder {id, to: front|back|forward|backward}; add_page {bg?, title?, elements?, index?}; delete_page {page}; set_page {page, bg?, title?}; resize_canvas {width, height, scale_content?}. Operations are applied in order and either all succeed or none are saved.',
+    description: 'Apply one or more operations to a design and return a preview. The editor picks up the change within a couple of seconds if the person has it open. Operations (field "op"): rename {name}; replace_text {find, replace, page?, id?}; update_element {id, set:{...props}} (nested objects like fx are merged); add_element {page?, element, index?}; delete_element {id}; reorder {id, to: front|back|forward|backward}; add_page {bg?, title?, elements?, index?}; delete_page {page}; set_page {page, bg?, title?, pattern?} (pattern: a procedural background drawn under everything as a locked image: {kind: dots|grid|lines|waves|topo|blobs|mesh|noise, colors:[background, ink, ink2...] (default: page bg + palette), seed, density 0.3-3, opacity 0-1}; the same seed gives the same background; pattern:null removes it); resize_canvas {width, height, scale_content?}. Operations are applied in order and either all succeed or none are saved.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, operations: { type: 'array', items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] } }, preview_page: { type: 'number' } }, required: ['id', 'operations'] },
     async run(a) {
       const { doc } = await readDesign(a.id);
       const notes = applyOps(doc, a.operations);
-      const next = normalizeDoc(doc), url = await previewOf(next, a.preview_page || 0);
+      const next = normalizeDoc(doc); await mathToImages(next); notes.push(...await embedRemoteImages(next)); const url = await previewOf(next, a.preview_page || 0);
       await writeDesign(a.id, next);
       return [text(`${notes.join('\n')}\nSaved. editor: ${editorUrl(a.id)}${notesOf(next)}`), image(url)];
     },
   },
   {
     name: 'export_design',
-    description: 'Export a design to files: png, jpeg, svg or pdf. svg: one vector file per page (shapes, charts, tables and icons stay vectors, text stays editable text; photos are embedded; fonts are linked from Fontsource/Google Fonts, so they need internet to show when the file is opened). pdf: one page per design page, sized exactly to the canvas; by default vector with selectable, searchable text (vector:false gives the old image-only PDF). Returns the file paths. Default folder: <CANVI_DIR>/exports/<id>/.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, format: { type: 'string', enum: ['png', 'jpeg', 'svg', 'pdf'] }, scale: { type: 'number', description: 'Pixel multiplier for png/jpeg and image PDFs (default 1 for images, 2 for pdf).' }, vector: { type: 'boolean', description: 'pdf only. Default true: vector PDF with selectable text. false: each page as an image.' }, page: { type: 'number', description: 'Export only this page (default: all).' }, output_dir: { type: 'string' } }, required: ['id', 'format'] },
+    description: 'Export a design to files: png, jpeg, svg, pdf or pptx. svg: one vector file per page (shapes, charts, tables and icons stay vectors, text stays editable text; photos are embedded; fonts are linked from Fontsource/Google Fonts, so they need internet to show when the file is opened). pdf: one page per design page, sized exactly to the canvas; by default vector with selectable, searchable text (vector:false gives a PDF of page images with the real text laid invisibly on top, still searchable). pptx: PowerPoint, one slide per page; every text is an editable text box over a picture of the rest of the page, so charts, tables and icons are not editable there. Returns the file paths. Default folder: <CANVI_DIR>/exports/<id>/.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, format: { type: 'string', enum: ['png', 'jpeg', 'svg', 'pdf', 'pptx'] }, scale: { type: 'number', description: 'Pixel multiplier for png/jpeg and image PDFs (default 1 for images, 2 for pdf).' }, vector: { type: 'boolean', description: 'pdf only. Default true: vector PDF with selectable text. false: each page as an image.' }, page: { type: 'number', description: 'Export only this page (default: all).' }, output_dir: { type: 'string' } }, required: ['id', 'format'] },
     async run(a) {
       const { doc } = await readDesign(a.id); const fmt = a.format;
-      if (!['png', 'jpeg', 'svg', 'pdf'].includes(fmt)) throw new Error('format must be png, jpeg, svg or pdf.');
+      if (!['png', 'jpeg', 'svg', 'pdf', 'pptx'].includes(fmt)) throw new Error('format must be png, jpeg, svg, pdf or pptx.');
+      if (fmt === 'pptx') {
+        const idx = a.page == null ? doc.pages.map((_, i) => i) : [a.page]; if (idx.some(i => !doc.pages[i])) throw new Error(`The design has no page ${a.page}.`);
+        const bare = JSON.parse(JSON.stringify(doc)); bare.pages.forEach(pg => pg.elements.forEach(el => { if (el.type === 'text') el.hidden = true; if (el.type === 'shape') el.text = ''; }));
+        const r = await render(bare, { scale: Math.min(+a.scale || 2, 4000 / Math.max(doc.w, doc.h)), pages: a.page == null ? 'all' : a.page, fmt: 'png' });
+        const dir = a.output_dir ? path.resolve(a.output_dir) : path.join(EXPORTS, a.id); await fsp.mkdir(dir, { recursive: true });
+        const f = path.join(dir, `${a.id}.pptx`);
+        await fsp.writeFile(f, buildPptx(r.urls.map((u, i) => ({ png: Buffer.from(dataB64(u), 'base64'), boxes: textBoxes(doc, idx[i]) })), doc.w, doc.h));
+        return [text(`Exported 1 file(s):
+${f}
+Texts are editable PowerPoint text boxes; the fonts must be installed on the computer that opens it (otherwise PowerPoint substitutes them).`)];
+      }
       const scale = Math.min(Math.max(+a.scale || (fmt === 'pdf' ? 2 : 1), 0.25), 8), pages = a.page == null ? 'all' : a.page;
       const dir = a.output_dir ? path.resolve(a.output_dir) : path.join(EXPORTS, a.id); await fsp.mkdir(dir, { recursive: true });
       const files = [], suffix = (r, i) => (r.urls.length > 1 || a.page != null ? '-p' + (r.pageIndexes[i] + 1) : '');
@@ -566,7 +636,7 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
         note = '\nVector PDF: text is selectable and searchable; photos are embedded as images.';
       } else {
         const r = await render(doc, { scale, pages, fmt: fmt === 'jpeg' ? 'jpeg' : 'png' });
-        if (fmt === 'pdf') { const f = path.join(dir, `${a.id}.pdf`); await fsp.writeFile(f, await toPdf(r.urls, doc.w, doc.h)); files.push(f); }
+        if (fmt === 'pdf') { const f = path.join(dir, `${a.id}.pdf`); await fsp.writeFile(f, await toPdf(r.urls, doc.w, doc.h, r.pageIndexes.map(i => textBoxes(doc, i)))); files.push(f); }
         else for (let i = 0; i < r.urls.length; i++) { const f = path.join(dir, `${a.id}${suffix(r, i)}.${fmt === 'jpeg' ? 'jpg' : 'png'}`); await fsp.writeFile(f, Buffer.from(dataB64(r.urls[i]), 'base64')); files.push(f); }
       }
       const out = [text(`Exported ${files.length} file(s):\n${files.join('\n')}${note}`)];
@@ -611,19 +681,32 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
   },
   {
     name: 'search_assets',
-    description: 'Search free online assets without any API key. kind "icons": Iconify (more than 200,000 icons from 150+ open sets; Spanish words like "célula" or "corazón" are translated). Returns names like "lucide:microscope" to use as {type:"graphic", icon:"lucide:microscope", w, fill} in create_design or edit_design; keep one set (one prefix) per design so the icons match. kind "fonts": Google Fonts and Fontsource (about 2,100 families) filtered by name and category; use the family name as the text "font". With preview=true (icons only) you also get an image of the results.',
+    description: 'Search free online assets without any API key. kind "photos": openly licensed photos (CC BY, CC BY-SA, CC0, public domain) from Openverse and Wikimedia Commons; each result has src and a credit line: use {type:"image", src, credit} and put the credit visibly in the design (small text by the photo or on a credits page), audit_design warns when it is missing. kind "icons": Iconify (more than 200,000 icons from 150+ open sets; Spanish words like "célula" or "corazón" are translated). Returns names like "lucide:microscope" to use as {type:"graphic", icon:"lucide:microscope", w, fill} in create_design or edit_design; keep one set (one prefix) per design so the icons match. kind "fonts": Google Fonts and Fontsource (about 2,100 families) filtered by name and category; use the family name as the text "font". With preview=true (icons only) you also get an image of the results.',
     inputSchema: { type: 'object', properties: {
-      kind: { type: 'string', enum: ['icons', 'fonts'] }, query: { type: 'string', description: 'Words to search (icons) or part of the family name (fonts; may be empty when category is given).' },
+      kind: { type: 'string', enum: ['icons', 'fonts', 'photos'] }, query: { type: 'string', description: 'Words to search (icons) or part of the family name (fonts; may be empty when category is given).' },
       prefixes: { type: 'string', description: 'icons: comma-separated sets, e.g. "lucide,tabler,ph,mdi,material-symbols,healthicons,carbon,fluent".' },
-      category: { type: 'string', enum: ['Sans', 'Serif', 'Display', 'Manuscrita', 'Mono'], description: 'fonts only.' },
-      limit: { type: 'number', description: 'Default 24, max 64.' }, preview: { type: 'boolean', description: 'icons only: also return a contact sheet image (default true).' } }, required: ['kind'] },
+      category: { type: 'string', enum: ['Sans', 'Serif', 'Display', 'Manuscrita', 'Mono'], description: 'fonts only.' }, source: { type: 'string', enum: ['all', 'openverse', 'wikimedia'], description: 'photos only (default all).' },
+      limit: { type: 'number', description: 'Default 24, max 64.' }, preview: { type: 'boolean', description: 'icons and photos: also return a contact sheet image (default true).' } }, required: ['kind'] },
     async run(a) {
       const t = await getRenderer(), limit = Math.min(Math.max(+a.limit || 24, 1), 64);
       if (a.kind === 'fonts') {
         const r = await serialized(() => evalIn(t.sessionId, `searchFonts(${JSON.stringify(a.query || '')}, ${JSON.stringify(a.category || null)}, ${limit})`));
         return [text(`${r.length} font(s)${a.query ? ` matching "${a.query}"` : ''}${a.category ? ` (${a.category})` : ''}. Use the family as "font"; weights lists what exists.`), json(r)];
       }
-      if (a.kind !== 'icons') throw new Error('kind must be "icons" or "fonts".');
+      if (a.kind === 'photos') {
+        if (!a.query) throw new Error('query is required for photos.');
+        const list = await serialized(() => evalIn(t.sessionId, `searchPhotos(${JSON.stringify(a.query)}, { limit: ${Math.min(limit, 40)}, source: ${JSON.stringify(a.source || 'all')} })`));
+        const out = [text(list.length ? `${list.length} photo(s) for "${a.query}". Numbers match the contact sheet. Use {type:"image", src, credit} and show the credit in the design.` : `No openly licensed photos for "${a.query}". Try English or other words.`), json(list.map((p, i) => ({ n: i + 1, src: p.src, w: p.w, h: p.h, credit: p.credit, page: p.page })))];
+        if (list.length && a.preview !== false) {
+          const cols = 6, cw = 200, ch = 170, rows = Math.ceil(list.length / cols);
+          const sheet = { name: 'photos', w: cols * cw, h: rows * ch, pages: [{ bg: '#ffffff', elements: list.flatMap((p, i) => [
+            { type: 'image', src: p.thumb, x: (i % cols) * cw + 6, y: Math.floor(i / cols) * ch + 6, w: cw - 12, h: ch - 34, fit: 'cover' },
+            { type: 'text', text: String(i + 1), x: (i % cols) * cw + 6, y: Math.floor(i / cols) * ch + ch - 26, w: cw - 12, size: 14, font: 'Inter', weight: 700, align: 'center', color: '#333333' }]) }] };
+          const sd = normalizeDoc(sheet); await embedRemoteImages(sd); const r = await render(sd, { scale: 1, pages: 0, fmt: 'jpeg' }); out.push(image(r.urls[0]));
+        }
+        return out;
+      }
+      if (a.kind !== 'icons') throw new Error('kind must be "icons", "fonts" or "photos".');
       if (!a.query) throw new Error('query is required for icons.');
       const names = await serialized(() => evalIn(t.sessionId, `searchIcons(${JSON.stringify(a.query)}, { limit: ${limit}, prefixes: ${JSON.stringify(a.prefixes || '')} || undefined })`));
       const out = [text(names.length ? `${names.length} icon(s) for "${a.query}":\n${names.join(', ')}` : `No icons for "${a.query}". Try an English word or fewer words.`)];
@@ -693,6 +776,24 @@ Types: shape (rect, rrect, ellipse, triangle, diamond, pentagon, hexagon, star, 
       const r = await render(normalizeDoc(sheet), { scale: Math.min(1, 1600 / Math.max(sheet.w, sheet.h)), pages: 0, fmt: 'png' });
       const failed = built.filter(b => b.error).map(b => `${b.kind}: ${b.error}`);
       return [text(`${ok.length} option(s) for the same ideas: ${ok.map((b, i) => `${i + 1}. ${b.kind}`).join(', ')}.${failed.length ? `\nNot possible: ${failed.join('; ')}` : ''}\nPick one and call add_visual with that kind (box w=${bw}, h=${bh} fits what you see).`), image(r.urls[0])];
+    },
+  },
+  {
+    name: 'brand_kit',
+    description: 'Read or save brand kits (for a course, a group or a lab): palette, heading and body fonts and a logo. With only name (or nothing) it lists the kits; with palette/fonts/logo it saves that kit. create_design applies the kit named "default" (or the one passed as brand) to everything the design leaves unset. logo: path or URL of an image, stored embedded; place it with {type:"image", src:"brand:<name>"}.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Kit name (default "default").' }, palette: { type: 'array', items: { type: 'string' }, description: 'Hex colours: background, main ink, accents...' }, headFont: { type: 'string' }, bodyFont: { type: 'string' }, logo: { type: 'string' }, remove: { type: 'boolean' } } },
+    async run(a) {
+      const kits = await readBrands(), name = String(a.name || 'default');
+      if (a.remove) { delete kits[name]; await fsp.writeFile(BRANDS, JSON.stringify(kits, null, 1)); return [text(`Kit "${name}" removed.`)]; }
+      if (a.palette || a.headFont || a.bodyFont || a.logo) {
+        if (a.palette && (!Array.isArray(a.palette) || !a.palette.every(isHex))) throw new Error('palette must be a list of hex colours like "#0b6e4f".');
+        const kit = { ...(kits[name] || {}), ...(a.palette ? { palette: a.palette } : {}), ...(a.headFont ? { headFont: a.headFont } : {}), ...(a.bodyFont ? { bodyFont: a.bodyFont } : {}) };
+        if (a.logo) { const tmp = normalizeDoc({ pages: [{ elements: [{ type: 'image', src: a.logo }] }] }); await embedRemoteImages(tmp); kit.logo = tmp.pages[0].elements[0].src; if (!kit.logo.startsWith('data:')) throw new Error('Could not download the logo.'); }
+        kits[name] = kit; await fsp.mkdir(ROOT, { recursive: true }); await fsp.writeFile(BRANDS, JSON.stringify(kits, null, 1));
+        return [text(`Kit "${name}" saved in ${BRANDS}.`), json({ ...kit, logo: kit.logo ? `<embedded, ${Math.round(kit.logo.length / 1024)} KB>` : undefined })];
+      }
+      const list = Object.fromEntries(Object.entries(kits).map(([k, v]) => [k, { ...v, logo: v.logo ? `brand:${k}` : undefined }]));
+      return [text(Object.keys(kits).length ? `${Object.keys(kits).length} kit(s). "default" is applied to new designs.` : 'No brand kits yet. Save one with name, palette, headFont, bodyFont and logo.'), json(list)];
     },
   },
   {

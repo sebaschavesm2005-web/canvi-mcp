@@ -48,13 +48,14 @@ On Windows write the path with double backslashes, for example `C:\\Users\\you\\
 | `get_schema` | Element types, fonts, presets, shapes, icons, effects and templates |
 | `create_design` | New design from pages and elements, a preset size or a template; returns a preview |
 | `read_design` | Outline of a design (ids, positions, texts) plus a preview, including your manual changes |
-| `edit_design` | Replace text, move or restyle elements, add or delete elements and pages, resize the canvas |
+| `edit_design` | Replace text, move or restyle elements, add or delete elements and pages, resize the canvas, put a procedural background (dots, grid, lines, waves, topo, blobs, mesh, noise; same seed, same result) under a page. Equations go in as `{type: "math", tex}` and are typeset with MathJax |
 | `suggest_visuals` | Draws the same ideas as up to four kinds of diagram on one sheet so Claude (or you) can pick the clearest before adding it |
 | `add_visual` | Napkin-style: turns a list of ideas into an editable diagram (process, list, cards, compare, timeline, cycle, hierarchy, pyramid, funnel, 2x2 matrix, key figures, Venn) in one of five sober themes |
-| `search_assets` | Free assets with no API key: icons from Iconify (more than 200,000, Spanish words are translated) and about 2,100 fonts from Google Fonts and Fontsource. Icons go into a design as `{type: "graphic", icon: "lucide:microscope"}` and their SVG is stored in the design file |
-| `audit_design` | Reviews a design: small text, too many words, overlaps, low contrast, placeholder text, titles that are labels, missing sources, chart colours that people with colour blindness cannot tell apart (protanopia, deuteranopia, tritanopia, simulated with Machado et al. 2009; suggests the Okabe-Ito palette), repeated layouts, gradients, decorative bars, stock phrases. Returns a score and the findings |
+| `search_assets` | Free assets with no API key: icons from Iconify (more than 200,000, Spanish words are translated), about 2,100 fonts from Google Fonts and Fontsource, and openly licensed photos (CC BY, CC BY-SA, CC0, public domain) from Openverse and Wikimedia Commons with their credit line, which `audit_design` checks is visible. Icons go into a design as `{type: "graphic", icon: "lucide:microscope"}` and their SVG is stored in the design file |
+| `brand_kit` | Saves brand kits (palette, heading and body fonts, logo) in `<CANVI_DIR>/brands.json`. `create_design` fills whatever the design leaves unset with the kit named `default`, or the one passed as `brand`; the logo is placed with `src: "brand:<name>"` |
+| `audit_design` | Reviews a design: small text, too many words, overlaps, low contrast, placeholder text, titles that are labels, missing sources, photos without a visible credit, chart colours that people with colour blindness cannot tell apart (protanopia, deuteranopia, tritanopia, simulated with Machado et al. 2009; suggests the Okabe-Ito palette), repeated layouts, gradients, decorative bars, stock phrases. Returns a score and the findings |
 | `resize_design` | Magic resize: a copy in another format (story, post, A4, poster...). From landscape to portrait the page is laid out again top to bottom (columns stacked, header on top, footer at the bottom, diagrams redrawn for their new width); otherwise each block keeps its place and is scaled without distortion. Returns the review of the copy |
-| `export_design` | PNG, JPEG, SVG or PDF. SVG and PDF are vector: shapes, charts, tables and icons stay vectors and text stays text (selectable and searchable in the PDF); photos are embedded. `vector: false` gives the old image-only PDF. Each PDF page has exactly the canvas size |
+| `export_design` | PNG, JPEG, SVG, PDF or PPTX. SVG and PDF are vector: shapes, charts, tables and icons stay vectors and text stays text (selectable and searchable in the PDF); photos are embedded. `vector: false` gives a PDF of page images with the real text laid invisibly on top. PPTX: one slide per page, every text an editable PowerPoint text box over a picture of the rest. Each PDF page has exactly the canvas size |
 | `open_editor` | Opens the design in the visual editor in your browser |
 | `list_designs`, `duplicate_design`, `delete_design` | Housekeeping (delete moves to a trash folder) |
 
@@ -80,11 +81,13 @@ By default in `~/Canvi`: `designs/` (one `.canvi.json` per design), `exports/`, 
 - In SVG and PDF, photos (with their filters and crops) are embedded as images; everything else is vector. Text effects with blur (shadow, lift, neon) may be stored in the PDF as small images around the text; the text itself stays selectable.
 - A standalone SVG links its fonts from Fontsource/Google Fonts, so it needs internet to show them; Inkscape and Illustrator use an installed font with the same name if there is one.
 - `resize_design` is a starting point: check the review it returns (small text, overflow) and adjust by hand or with `edit_design`.
+- In PPTX only the texts are editable; charts, tables and icons are part of the slide picture.
+- Equations need internet the first time (MathJax from jsDelivr); photo search needs Openverse or Wikimedia Commons.
 - Fonts come from Google Fonts and Fontsource, and icon search uses Iconify, so both need internet; offline, the editor falls back to a system font, and icons already in a design still show.
 
 ## Development
 
-The editor is a single HTML file (`editor/canvi.html`); the server is a single file with no dependencies (`server.mjs`). Run `node server.mjs --version` to check the install, `node test/assets.test.mjs` for a smoke test of icons and fonts (needs Chrome or Edge and internet), and `node test/export.test.mjs` for SVG, vector PDF (checked with `pdftotext` when it is installed), `resize_design`, `suggest_visuals` and the colour-blind check.
+The editor is a single HTML file (`editor/canvi.html`, built from `lienzo-src/` with `build.py` in the author's workspace); the server has no dependencies (`server.mjs`, plus `pptx.mjs` for PowerPoint and `extras.mjs` for backgrounds and brand kits). Run `node server.mjs --version` to check the install. Smoke tests (Chrome or Edge and internet): `node test/assets.test.mjs` (icons, fonts, photos), `node test/export.test.mjs` (SVG, vector PDF checked with `pdftotext` when it is installed, `resize_design`, `suggest_visuals`, the colour-blind check), `node test/pptx.test.mjs` (PPTX and the image PDF text layer; needs Python with pypdf) and `node test/extras.test.mjs` (brand kits, backgrounds, equations).
 
 The vector export works by giving the same drawing code a stand-in 2D context (`svgContext` in the editor) that writes SVG instead of pixels, so the vector output matches the screen; the PDF is that SVG printed by Chrome.
 

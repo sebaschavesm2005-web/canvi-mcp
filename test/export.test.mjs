@@ -56,7 +56,7 @@ try {
     for (const s of ['Vector export keeps text', 'Inside a shape', 'Treated', 'Source: test data']) assert.ok(txt.includes(s), `PDF text contains "${s}"`);
   }
   const rasterPdf = (await call('export_design', { id, format: 'pdf', vector: false, output_dir: path.join(dir, 'raster') }))[0].text.split('\n')[1];
-  if (has('pdftotext')) assert.equal(execFileSync('pdftotext', [rasterPdf, '-'], { encoding: 'utf8' }).trim(), '', 'image PDF has no text layer');
+  if (has('pdftotext')) assert.match(execFileSync('pdftotext', [rasterPdf, '-'], { encoding: 'utf8' }), /Vector export keeps text/, 'image PDF keeps an invisible text layer');
 
   // Magic resize: a copy in another format, uniform scale, full-bleed backgrounds stretched.
   const rs = await call('resize_design', { id, preset: 'story' });

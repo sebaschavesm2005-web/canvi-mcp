@@ -5,7 +5,7 @@ description: Hace presentaciones, infografías y documentos formales en Canvi (e
 
 # Presentaciones formales en Canvi
 
-Canvi es el editor propio del usuario, no Canva. Se maneja con las herramientas `mcp__plugin_canvi_canvi__*`: `get_schema`, `create_design`, `suggest_visuals`, `add_visual`, `audit_design`, `edit_design`, `read_design`, `resize_design`, `export_design`, `open_editor`.
+Canvi es el editor propio del usuario, no Canva. Se maneja con las herramientas `mcp__plugin_canvi_canvi__*`: `get_schema`, `create_design`, `suggest_visuals`, `add_visual`, `audit_design`, `edit_design`, `read_design`, `resize_design`, `export_design`, `open_editor`, `search_assets` (íconos, fuentes y fotos con licencia abierta) y `brand_kit` (paleta, fuentes y logo de una materia o grupo).
 
 Lo que hace que una presentación parezca de IA no es una fuente ni un color: es que todas las diapositivas se parecen, que cada título nombra un tema en vez de decir algo, que sobra texto, que los datos no tienen fuente y que hay adornos sin función. Esta skill ataca esas causas en el orden en que aparecen.
 
@@ -51,8 +51,8 @@ Para esquemas más complejos que estos (arquitectura, flujos con ramas, UML, San
 2. Punto de partida: `create_design` con `template: "formal-inst"` (blanco, azul), `"formal-tinta"` (crema, vino) o `"formal-pizarra"` (oscura). Traen 11 diapositivas con distribuciones distintas. Reemplaza todo su contenido con el del usuario; el texto de muestra está pensado para que la revisión lo marque hasta que lo cambies. Para otro formato (A4, póster, redes) parte de un `preset`.
 3. Cambia textos con `edit_design` (`replace_text`, `update_element`). Añade o rehace esquemas con `add_visual`. Quita diapositivas que sobren con `delete_page`.
 4. **Alterna las distribuciones.** Entre dos diapositivas contiguas no repitas la misma: una con una cifra grande, otra con tabla, otra con esquema, otra con gráfico y lectura al lado, una con una frase sola. Una diapositiva de aire entre bloques.
-5. `audit_design`. Corrige todos los errores y avisos y vuelve a correrla. Las sugerencias son criterio: acéptalas o descártalas con una razón.
-6. `export_design` a PNG y mira las páginas (el Read de PDF por páginas no funciona en esta PC). Comprueba que nada se pise y que lo importante se lea desde el fondo de un salón. Para entregar, `export_design` a `pdf`: sale vectorial y con texto seleccionable, así el docente puede buscar y copiar.
+5. **Bucle de revisión antes de entregar.** Corre `audit_design` y anota el puntaje. Corrige todos los errores y avisos, vuelve a correrla y repite hasta que no queden errores ni avisos (máximo tres vueltas; lo que siga sin resolverse se dice). Al entregar, informa el puntaje de antes y el de después. Las sugerencias son criterio: acéptalas o descártalas con una razón.
+6. `export_design` a PNG y mira las páginas (el Read de PDF por páginas no funciona en esta PC). Comprueba que nada se pise y que lo importante se lea desde el fondo de un salón. Para entregar, `export_design` a `pdf`: sale vectorial y con texto seleccionable, así el docente puede buscar y copiar. Si el profesor la pide en PowerPoint, exporta también `pptx`: los textos quedan editables y el resto va como imagen de fondo.
 7. Ofrece `open_editor` para el ajuste a mano.
 
 ## Texto de las diapositivas
@@ -76,7 +76,10 @@ Datos propios y específicos, un título que dice algo, figuras reales del proye
 ## Límites que conviene recordar
 
 - Canvi es local (PC). No funciona en sesiones en la nube ni en claude.ai.
-- Los PDF de Canvi son vectoriales y el texto se puede seleccionar; las fotos van como imagen. `vector: false` da el PDF antiguo de imágenes.
+- Los PDF de Canvi son vectoriales y el texto se puede seleccionar; las fotos van como imagen. `vector: false` da un PDF de imágenes con el texto real encima, invisible. En el PPTX los gráficos, tablas e íconos no son editables.
 - Si piden la misma pieza en otro formato (diapositiva a historia, post o A4), `resize_design` hace una copia reacomodada; revisa lo que marque su revisión.
+- Fórmulas: un elemento `math` con `tex` en LaTeX (MathJax, necesita internet la primera vez).
+- Fotos de `search_assets` con `kind: "photos"` (Openverse y Wikimedia Commons): pon su crédito visible en letra pequeña junto a la foto o en una diapositiva de créditos; la revisión lo exige.
+- Fondos con textura: `set_page` con `pattern` (puntos, cuadrícula, ondas, curvas de nivel, manchas, malla, ruido). Úsalos con poca opacidad y solo en portada o separadores: un fondo con patrón en todas las diapositivas vuelve a parecer plantilla.
 - Las fuentes vienen de Google Fonts y requieren internet.
 - Un `add_visual` coloca elementos agrupados; para retocar una parte, desagrupa en el editor o usa `update_element` con los ids `<nombre>-N`.

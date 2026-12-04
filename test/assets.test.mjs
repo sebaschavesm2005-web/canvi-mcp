@@ -36,8 +36,17 @@ try {
   const g = saved.pages[0].elements.find(e => e.id === 'ico');
   assert.ok(g.svg.includes('<path') && g.svgW === 24 && g.h === 120, 'icon SVG stored in the design');
 
+  const ph = await call('search_assets', { kind: 'photos', query: 'mitochondria', limit: 6 });
+  const photos = JSON.parse(ph[1].text); assert.ok(photos.length > 0 && photos[0].credit && photos[0].src, 'photos with credit'); assert.equal(ph[2]?.type, 'image');
+  await call('edit_design', { id, operations: [{ op: 'add_element', element: { id: 'foto', type: 'image', src: photos[0].src, credit: photos[0].credit, x: 300, y: 40, w: 200, h: 150 } }] });
+  const withPhoto = JSON.parse(fs.readFileSync(path.join(dir, 'designs', id + '.canvi.json'), 'utf8')).pages[0].elements.find(e => e.id === 'foto');
+  assert.match(withPhoto.src, /^data:image\//, 'remote photo embedded');
+  assert.match((await call('audit_design', { id }))[0].text, /credito-foto/, 'audit asks for the credit');
+  await call('edit_design', { id, operations: [{ op: 'add_element', element: { type: 'text', text: 'Foto: ' + photos[0].credit, size: 12, x: 300, y: 200, w: 280 } }] });
+  assert.doesNotMatch((await call('audit_design', { id }))[0].text, /credito-foto/, 'credit found once visible');
+
   const ex = await call('export_design', { id, format: 'png' });
   const file = ex[0].text.split('\n')[1]; assert.ok(fs.statSync(file).size > 3000);
   fs.copyFileSync(file, path.join(os.tmpdir(), 'canvi-assets-test.png'));
-  console.log('ok: search_assets icons + fonts, Iconify icon stored, Fraunces loaded, bad icon reported. Image:', path.join(os.tmpdir(), 'canvi-assets-test.png'));
+  console.log('ok: search_assets icons + fonts + photos with credit, Iconify icon stored, Fraunces loaded, bad icon reported. Image:', path.join(os.tmpdir(), 'canvi-assets-test.png'));
 } finally { srv.kill(); }

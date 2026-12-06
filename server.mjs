@@ -473,30 +473,37 @@ const readBody = req => new Promise((resolve, reject) => {
 });
 const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#5b4de8"/><path d="M44 21a15 15 0 1 0 0 22" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/></svg>';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-async function homePage() {
-  const list = await listDesigns();
-  const rows = list.map(d => `<li><a href="/editor.html?design=${encodeURIComponent(d.id)}">${esc(d.name)}</a> <small>${d.width}×${d.height} · ${d.pages} page${d.pages === 1 ? '' : 's'} · ${esc(d.id)}</small></li>`).join('') || '<li><small>No designs yet. Ask Claude to create one.</small></li>';
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Canvi · designs</title><link rel="icon" href="/icon.svg">
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px;color:#1b1d2a}h1{font-size:28px}li{margin:8px 0}a{color:#5b4de8;font-weight:600}small{color:#656a7f;margin-left:6px}</style>
-<h1>Canvi</h1><p>Designs stored in <code>${esc(DESIGNS)}</code></p><ul>${rows}</ul><p><a href="/editor.html">Open a blank local editor</a></p></html>`;
-}
 const server = http.createServer(async (req, res) => {
   try {
     if (!/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(req.headers.host || '')) { res.writeHead(403); return res.end('Forbidden'); }
     const url = new URL(req.url, 'http://127.0.0.1'); const p = url.pathname;
     if (req.method === 'GET' && (p === '/favicon.ico' || p === '/icon.svg')) { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(ICON_SVG); }
-    if (req.method === 'GET' && p === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(await homePage()); }
+    if (req.method === 'GET' && p === '/') { res.writeHead(302, { Location: '/editor.html' }); return res.end(); }
     if (req.method === 'GET' && (p === '/editor.html' || p === '/canvi.html')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(await fsp.readFile(EDITOR_FILE)); }
     if (p === '/api/designs' && req.method === 'GET') return sendJson(res, 200, await listDesigns());
+    const isJson = () => String(req.headers['content-type'] || '').startsWith('application/json');
+    // New design made from the editor's home screen, saved in the designs folder so Claude sees it too.
+    if (p === '/api/designs' && req.method === 'POST') {
+      if (!isJson()) { res.writeHead(415); return res.end('JSON only'); }
+      const doc = normalizeDoc(JSON.parse(await readBody(req))); delete doc.__rev;
+      const id = newId(doc.name); await writeDesign(id, doc); return sendJson(res, 201, { id });
+    }
+    const dup = p.match(/^\/api\/designs\/([^/]+)\/duplicate$/);
+    if (dup && req.method === 'POST') {
+      if (!isJson()) { res.writeHead(415); return res.end('JSON only'); } // forces a CORS preflight, so other sites cannot trigger it
+      const { doc } = await readDesign(decodeURIComponent(dup[1])); doc.name = `${doc.name} (copia)`;
+      const id = newId(doc.name); await writeDesign(id, doc); return sendJson(res, 201, { id });
+    }
     const m = p.match(/^\/api\/designs\/([^/]+)$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
+      if (req.method === 'DELETE') { await readDesign(id); await fsp.rename(fileOf(id), path.join(TRASH, path.basename(fileOf(id)))); return sendJson(res, 200, { trashed: id }); }
       if (req.method === 'GET') {
         const { doc, rev } = await readDesign(id);
         return url.searchParams.has('rev') ? sendJson(res, 200, { rev }) : sendJson(res, 200, { ...doc, __rev: rev });
       }
       if (req.method === 'PUT') {
-        if (!String(req.headers['content-type'] || '').startsWith('application/json')) { res.writeHead(415); return res.end('JSON only'); }
+        if (!isJson()) { res.writeHead(415); return res.end('JSON only'); }
         const doc = normalizeDoc(JSON.parse(await readBody(req))); delete doc.__rev;
         return sendJson(res, 200, { rev: await writeDesign(id, doc) });
       }

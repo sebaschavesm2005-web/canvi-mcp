@@ -311,9 +311,191 @@ canvas.cv{display:block;touch-action:none;cursor:default}
   .popover{left:8px !important;right:8px;width:auto;top:auto !important;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
 }
 
+/* ---------- Pantalla de carga ---------- */
+#splash{position:fixed;inset:0;z-index:90;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .35s ease,visibility .35s}
+#splash.done{opacity:0;visibility:hidden;pointer-events:none}
+#splash .mark{width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg,var(--accent),#2bb3c0);position:relative;animation:spl-in .55s cubic-bezier(.2,.9,.3,1.3) both;box-shadow:0 14px 34px rgba(91,77,232,.32)}
+#splash .mark::after{content:"";position:absolute;left:24px;right:16px;top:16px;bottom:16px;background:#fff;border-radius:4px;transform-origin:left;animation:spl-bar .5s .25s ease-out both}
+#splash .word{font-family:var(--font-brand);font-weight:700;font-size:26px;letter-spacing:-.01em;animation:spl-up .5s .2s ease-out both}
+#splash .bar{width:120px;height:3px;border-radius:3px;background:var(--panel3);overflow:hidden}
+#splash .bar::after{content:"";display:block;height:100%;width:40%;border-radius:3px;background:var(--accent);animation:spl-load 1.1s ease-in-out infinite}
+@keyframes spl-in{from{transform:scale(.6) rotate(-12deg);opacity:0}}
+@keyframes spl-bar{from{transform:scaleX(0)}}
+@keyframes spl-up{from{transform:translateY(8px);opacity:0}}
+@keyframes spl-load{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+
+/* ---------- Inicio ---------- */
+#home{position:fixed;inset:0;z-index:45;background:var(--bg);display:grid;grid-template-columns:232px 1fr;opacity:0;visibility:hidden;transition:opacity .22s ease,visibility .22s}
+#home.open{opacity:1;visibility:visible}
+.h-side{border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;padding:18px 14px;padding-left:max(14px,env(safe-area-inset-left,0px));min-width:0}
+.h-side .brand{font-size:21px;margin:2px 6px 18px}
+.h-side .brand b{width:30px;height:30px;border-radius:9px}
+.h-side .brand b::after{inset:8px 7px 8px 12px}
+.h-new{height:42px;justify-content:center;border-radius:10px;margin-bottom:14px;font-size:14px}
+.h-nav{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;color:var(--muted);font-weight:500;font-size:14px;text-align:left}
+.h-nav:hover{background:var(--panel2);color:var(--fg)}
+.h-nav.on{background:var(--accent-soft);color:var(--accent)}
+.h-nav .n{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.h-resume{margin-top:auto;border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;text-align:left;background:var(--panel)}
+.h-resume:hover{border-color:var(--accent)}
+.h-resume .t{width:48px;height:48px;border-radius:8px;background:var(--panel2);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.h-resume .t canvas{max-width:44px;max-height:44px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.h-resume small{display:block;color:var(--muted);font-size:11px}
+.h-resume b{display:block;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+
+.h-main{overflow:auto;min-width:0;overscroll-behavior:contain;scroll-behavior:smooth}
+.h-wrap{max-width:1240px;margin:0 auto;padding:22px 32px 60px}
+.h-hero{position:relative;border-radius:24px;padding:44px 44px 40px;background-color:#f3f4f9;
+  background-image:radial-gradient(circle at 1px 1px,rgba(27,29,42,.13) 1px,transparent 1.3px);background-size:22px 22px;
+  display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:center;overflow:hidden;min-height:300px}
+.h-eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
+.h-hero h1{font-family:var(--font-brand);font-size:clamp(30px,4vw,46px);line-height:1.04;letter-spacing:-.025em;margin:0 0 22px;font-weight:700;max-width:14ch}
+.h-hero h1 em{font-style:normal;background:linear-gradient(100deg,var(--accent),#2bb3c0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.h-search{display:flex;align-items:center;gap:10px;height:52px;padding:0 8px 0 16px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 8px 24px rgba(20,22,60,.08);max-width:520px}
+.h-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft),0 8px 24px rgba(20,22,60,.08)}
+.h-search svg.i{color:var(--muted);width:20px;height:20px}
+.h-search input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:15px;height:48px}
+.h-search input:focus-visible{outline:0}
+.h-search .clr{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.h-search .clr:hover{background:var(--panel2)}
+.h-hint{font-size:12px;color:var(--muted);margin:10px 2px 0}
+/* Firma: abanico de plantillas reales sobre la mesa de trabajo */
+.h-fan{position:relative;height:250px}
+.h-fan button{position:absolute;left:50%;top:50%;border-radius:6px;box-shadow:0 12px 30px rgba(20,22,60,.22);transition:transform .35s cubic-bezier(.2,.8,.3,1),box-shadow .2s;transform:translate(-50%,-50%) translate(var(--x),var(--y)) rotate(var(--r));line-height:0;background:#fff}
+.h-fan button canvas{border-radius:6px}
+.h-fan:hover button{transform:translate(-50%,-50%) translate(calc(var(--x) * 1.35),calc(var(--y) * 1.2 - 6px)) rotate(calc(var(--r) * 1.3))}
+.h-fan button:hover,.h-fan button:focus-visible{z-index:5;box-shadow:0 18px 40px rgba(20,22,60,.3)}
+.h-fan:hover button:hover{transform:translate(-50%,-50%) translate(calc(var(--x) * 1.35),calc(var(--y) * 1.2 - 16px)) rotate(0deg) scale(1.06)}
+
+.h-sec{margin-top:36px}
+.h-sec[hidden]{display:none}
+.h-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.h-head h2{font-family:var(--font-brand);font-size:21px;letter-spacing:-.01em;margin:0}
+.h-head .count{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.h-head .grow{flex:1}
+.h-more{color:var(--accent);font-weight:600;font-size:13px;padding:6px 8px}
+.h-more:hover{background:var(--accent-soft)}
+.h-sort{border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px;background:var(--panel)}
+.h-chips{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 14px}
+.h-chips .chip{padding:6px 12px;font-size:13px;background:var(--panel)}
+.h-chips .chip:hover{border-color:var(--fg)}
+.h-chips .chip.on{background:var(--fg);color:var(--panel);border-color:var(--fg)}
+.h-search input::-webkit-search-cancel-button{display:none}
+#home.compact .h-hero{min-height:0;padding:28px 36px;grid-template-columns:1fr}
+#home.compact .h-fan,#home.compact .h-hint{display:none}
+#home.compact .h-hero h1{max-width:none;font-size:clamp(26px,3vw,34px);margin-bottom:16px}
+
+.h-formats{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:6px;margin:0 -4px;scrollbar-width:thin;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent)}
+.h-formats > .h-fmt{flex:0 0 118px;scroll-snap-align:start}
+.h-fmt{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 6px 10px;border-radius:14px;border:1px solid transparent;text-align:center;font-size:12.5px;font-weight:500;line-height:1.25}
+.h-fmt:hover{background:var(--panel2);border-color:var(--line)}
+.h-fmt .frame{height:64px;width:64px;display:flex;align-items:center;justify-content:center}
+.h-fmt .frame i{display:block;border-radius:5px;background:var(--c1);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);transition:transform .2s}
+.h-fmt:hover .frame i{transform:translateY(-3px) rotate(-3deg)}
+.h-fmt small{display:block;color:var(--muted);font-weight:400;font-size:11px;font-variant-numeric:tabular-nums;margin-top:2px}
+.h-fmt .frame i.dashed{background:none;border:2px dashed var(--muted);box-shadow:none}
+
+.h-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
+.h-card{position:relative;display:flex;flex-direction:column;min-width:0}
+.h-card .th{aspect-ratio:4/3;border-radius:12px;background:var(--panel2);display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden;width:100%;border:1px solid transparent;transition:border-color .15s,background .15s}
+.h-card .th canvas{max-width:100%;max-height:100%;box-shadow:0 3px 12px rgba(20,22,60,.18);border-radius:2px}
+.h-card .th .ph{width:42%;aspect-ratio:var(--ar,1);max-height:100%;background:var(--panel3);border-radius:3px;animation:h-pulse 1.2s ease-in-out infinite alternate}
+@keyframes h-pulse{to{opacity:.5}}
+.h-card:hover .th,.h-card .th:focus-visible{border-color:var(--accent);background:var(--accent-soft)}
+.h-card .meta{display:flex;align-items:flex-start;gap:4px;padding:8px 2px 0}
+.h-card .meta div{flex:1;min-width:0}
+.h-card .nm{display:block;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-card small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-card .tag{position:absolute;left:10px;top:10px;font-size:10.5px;font-weight:600;padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.92);color:var(--muted);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.h-card .dots{width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:var(--muted);flex:none}
+.h-card .dots:hover{background:var(--panel2);color:var(--fg)}
+.h-card input.rn{width:100%;font-weight:600;font-size:13.5px;border:1px solid var(--accent);border-radius:6px;padding:2px 6px}
+.h-card .use{position:absolute;left:50%;bottom:14px;transform:translate(-50%,6px);opacity:0;transition:.15s;pointer-events:none;height:30px;font-size:12px}
+.h-tpl:hover .use,.h-tpl .th:focus-visible + .use{opacity:1;transform:translate(-50%,0)}
+.h-grid.tpls{grid-template-columns:repeat(auto-fill,minmax(176px,1fr))}
+.h-empty{border:1.5px dashed var(--line);border-radius:14px;padding:28px;text-align:center;color:var(--muted);font-size:14px}
+.h-empty b{display:block;color:var(--fg);font-size:15px;margin-bottom:4px}
+.h-empty code{background:var(--panel2);padding:2px 6px;border-radius:5px}
+.h-menu{position:fixed;z-index:60;min-width:190px}
+.h-custom{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.h-custom label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.h-custom input{width:110px;height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--panel2);color:var(--fg)}
+.brand.btnlike{border-radius:8px;padding:4px 6px 4px 4px}
+.brand.btnlike:hover{background:var(--panel2)}
+
+@media (max-width: 760px){
+  #home{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .h-side{flex-direction:row;align-items:center;border-right:0;border-bottom:1px solid var(--line);padding:8px 10px;gap:2px;overflow-x:auto}
+  .h-side .brand{margin:0 6px 0 0;font-size:0;gap:0}
+  .h-new{margin:0 6px 0 0;height:36px;padding:0 12px}
+  .h-nav{height:36px;padding:0 10px;flex:none}
+  .h-nav .n,.h-resume small{display:none}
+  .h-resume{margin:0 0 0 auto;padding:4px;border:0}
+  .h-resume .t{width:32px;height:32px}.h-resume b{display:none}
+  .h-wrap{padding:14px 14px 40px}
+  .h-hero{grid-template-columns:1fr;padding:26px 20px;min-height:0}
+  .h-fan{display:none}
+  .h-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .h-grid.tpls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-formats > .h-fmt{flex-basis:100px}
+}
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="mark"></div><div class="word">Canvi</div><div class="bar"></div></div>
+<script>setTimeout(function () { var s = document.getElementById('splash'); if (s) s.remove(); }, 6000); /* si algo falla al arrancar, que no tape el editor */</script>
+
+<div id="home" role="dialog" aria-modal="true" aria-labelledby="hTitle">
+  <aside class="h-side">
+    <div class="brand"><b></b><span>Canvi</span></div>
+    <button class="btn primary h-new" id="hNew">Crear un diseño</button>
+    <button class="h-nav on" data-view="home"><span data-ic="home"></span>Inicio</button>
+    <button class="h-nav" data-view="designs"><span data-ic="folder"></span>Tus diseños<span class="n" id="hNDes"></span></button>
+    <button class="h-nav" data-view="templates"><span data-ic="tpl"></span>Plantillas<span class="n" id="hNTpl"></span></button>
+    <button class="h-resume hidden" id="hResume" title="Volver al diseño abierto"><span class="t" id="hResumeT"></span><span><small>Seguir editando</small><b id="hResumeN"></b></span></button>
+  </aside>
+  <main class="h-main" id="hMain">
+    <div class="h-wrap">
+      <section class="h-hero">
+        <div>
+                    <h1 id="hTitle">¿Qué vas a <em>diseñar</em> hoy?</h1>
+          <form class="h-search" id="hSearchForm" role="search">
+            <span data-ic="search"></span>
+            <input id="hSearch" type="search" placeholder="Busca tus diseños, plantillas o formatos" autocomplete="off" aria-label="Buscar diseños, plantillas o formatos">
+            <button type="button" class="clr hidden" id="hClear" aria-label="Borrar la búsqueda"></button>
+          </form>
+          <p class="h-hint" id="hHint">Prueba con «póster», «presentación» o el nombre de un diseño tuyo.</p>
+        </div>
+        <div class="h-fan" id="hFan" aria-label="Plantillas destacadas"></div>
+      </section>
+
+      <section class="h-sec" id="hSecFormats">
+        <div class="h-head"><h2>Empieza en blanco</h2><span class="count">Elige el formato; el tamaño se puede cambiar después</span></div>
+        <div class="h-formats" id="hFormats"></div>
+        <div class="h-custom hidden" id="hCustom" style="margin-top:12px">
+          <label>Ancho (px)<input type="number" id="hCw" min="50" max="8000" value="1200"></label>
+          <label>Alto (px)<input type="number" id="hCh" min="50" max="8000" value="800"></label>
+          <button class="btn primary" id="hCgo">Crear con esta medida</button>
+        </div>
+      </section>
+
+      <section class="h-sec" id="hSecDesigns">
+        <div class="h-head"><h2>Tus diseños</h2><span class="count" id="hDesCount"></span><span class="grow"></span>
+          <select class="h-sort" id="hSort" aria-label="Ordenar"><option value="recent">Más recientes</option><option value="old">Más antiguos</option><option value="name">Nombre (A-Z)</option></select>
+          <button class="h-more" id="hDesMore">Ver todos</button></div>
+        <div class="h-chips" id="hDesChips"></div>
+        <div class="h-grid" id="hDesigns"></div>
+      </section>
+
+      <section class="h-sec" id="hSecTpl">
+        <div class="h-head"><h2>Plantillas</h2><span class="count" id="hTplCount"></span><span class="grow"></span><button class="h-more" id="hTplMore">Ver todas</button></div>
+        <div class="h-chips" id="hTplChips"></div>
+        <div class="h-grid tpls" id="hTpls"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
 <div class="app">
   <header class="top">
     <div class="brand"><b></b><span class="hide-m">Canvi</span></div>
@@ -374,18 +556,6 @@ canvas.cv{display:block;touch-action:none;cursor:default}
 </div>
 
 <div class="popover" id="popover"></div>
-
-<div class="modal" id="homeModal" role="dialog" aria-labelledby="homeTitle">
-  <div class="dlg wide">
-    <button class="close" id="homeClose" aria-label="Cerrar"></button>
-    <h3 id="homeTitle">¿Qué vas a diseñar?</h3>
-    <p>Elige un tamaño para empezar en blanco o parte de una plantilla. Siempre puedes cambiar el tamaño después.</p>
-    <div class="home-sizes" id="homeSizes"></div>
-    <h3 style="font-size:15px">Plantillas</h3>
-    <div class="chips" id="homeChips"></div>
-    <div class="home-tpls" id="homeTpls"></div>
-  </div>
-</div>
 
 <div class="modal" id="exportModal" role="dialog" aria-labelledby="expTitle">
   <div class="dlg">
@@ -1797,7 +1967,7 @@ async function addIcon(name) {
 }
 rail.querySelectorAll('button').forEach(b => { b.querySelector('.ic').innerHTML = icon(b.dataset.tab); });
 $('#panelClose').innerHTML = icon('x'); $('#panelBack').innerHTML = icon('back');
-['undoBtn:undo', 'redoBtn:redo', 'zoomIn:zoomin', 'zoomOut:zoomout', 'zoomIn2:zoomin', 'zoomOut2:zoomout', 'openBtn:open', 'saveBtn:save', 'pagesToggle:pages', 'homeClose:x', 'expClose:x'].forEach(s => { const [id, ic] = s.split(':'); $('#' + id).innerHTML = icon(ic); });
+['undoBtn:undo', 'redoBtn:redo', 'zoomIn:zoomin', 'zoomOut:zoomout', 'zoomIn2:zoomin', 'zoomOut2:zoomout', 'openBtn:open', 'saveBtn:save', 'pagesToggle:pages', 'expClose:x'].forEach(s => { const [id, ic] = s.split(':'); $('#' + id).innerHTML = icon(ic); });
 $('#exportBtn').insertAdjacentHTML('afterbegin', icon('upload'));
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3000); }
@@ -2011,7 +2181,7 @@ function renderTemplateGrid(g, limit) {
     b.onclick = () => loadTemplate(t); g.appendChild(b);
   });
 }
-function loadTemplate(t) { const pages = t.pages().map(p => { const pg = newPage(p.bg); pg.title = p.title; pg.elements = p.elements; return pg; }); doc = { name: t.id === 'blank' ? 'Sin título' : t.name, w: t.w, h: t.h, palette: t.pal.slice(), pages }; pageIdx = 0; sel = []; commit(); renderAll(); fitZoom(); $('#homeModal').classList.remove('open'); closeSheets(); toast(t.id === 'blank' ? 'Diseño en blanco' : 'Plantilla cargada. Ctrl+Z la deshace.'); }
+function loadTemplate(t) { const pages = t.pages().map(p => { const pg = newPage(p.bg); pg.title = p.title; pg.elements = p.elements; return pg; }); doc = { name: t.id === 'blank' ? 'Sin título' : t.name, w: t.w, h: t.h, palette: t.pal.slice(), pages }; pageIdx = 0; sel = []; commit(); renderAll(); fitZoom(); closeSheets(); toast(t.id === 'blank' ? 'Diseño en blanco' : 'Plantilla cargada. Ctrl+Z la deshace.'); }
 
 /* ---------- Barra contextual ---------- */
 function renderCtx() {
@@ -2109,18 +2279,7 @@ function renderPagesStrip() {
 }
 $('#pagesToggle').onclick = () => { const s = $('#pagestrip'); s.classList.toggle('open'); $('#pagesToggle').classList.toggle('on', s.classList.contains('open')); renderPagesStrip(); };
 
-/* ---------- Inicio (crear diseño) ---------- */
-function renderHome() {
-  $('#homeSizes').innerHTML = PRESETS.filter(p => p.w).map(p => `<button data-hs="${p.id}"><i style="width:${Math.round(40 * Math.min(1, p.w / p.h))}px;height:${Math.round(40 * Math.min(1, p.h / p.w))}px"></i><span>${p.name}</span><small>${p.w} × ${p.h}</small></button>`).join('') + `<button data-hs="custom"><i style="width:40px;height:30px;border-style:dashed"></i><span>Personalizado</span><small>tu medida</small></button>`;
-  $('#homeSizes').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { const p = PRESETS.find(x => x.id === b.dataset.hs); if (p && p.w) { doc = newDoc(p.w, p.h, p.name); pageIdx = 0; sel = []; commit(); renderAll(); fitZoom(); $('#homeModal').classList.remove('open'); openTab('tpl'); } else { $('#homeModal').classList.remove('open'); openSub('resize'); } });
-  $('#homeChips').innerHTML = TEMPLATE_CATS.map(c => `<button class="chip ${c === tplCat ? 'on' : ''}" data-cat="${c}">${c}</button>`).join('');
-  $('#homeChips').querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { tplCat = b.dataset.cat; renderHome(); });
-  renderTemplateGrid($('#homeTpls'));
-}
-$('#homeBtn').onclick = () => { renderHome(); $('#homeModal').classList.add('open'); };
-$('#homeClose').onclick = () => $('#homeModal').classList.remove('open');
 $('#resizeBtn').onclick = () => openSub('resize');
-$('#homeModal').addEventListener('click', e => { if (e.target === $('#homeModal')) $('#homeModal').classList.remove('open'); });
 
 /* ---------- Archivo ---------- */
 function safeName() { return (doc.name || 'diseno').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) || 'diseno'; }
@@ -2704,6 +2863,293 @@ function formalDeck(key) {
   const t = VTHEMES[key];
   TEMPLATES.push({ id, name, cat: 'Presentaciones', w: 1920, h: 1080, pal: [t.bg, t.accent, t.accent2, t.line, t.ink], pages: () => formalDeck(key) });
 });
+
+
+/* ================= Canvi · Inicio: pantalla de carga, portada, tus diseños y plantillas =================
+   Al abrir el editor sin ?design= aparece la portada: formatos para empezar en blanco, tus diseños
+   (los de la carpeta de Canvi cuando lo sirve server.mjs, y los guardados en este navegador) y las plantillas,
+   todo filtrado por un mismo buscador. Con ?design=ID (lo abre Claude) se va directo al editor. */
+const RENDER_MODE = new URLSearchParams(location.search).has('render');
+Object.assign(ICONS, {
+  home: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+});
+const homeEl = $('#home'), splashEl = $('#splash');
+homeEl.querySelectorAll('[data-ic]').forEach(s => { s.outerHTML = icon(s.dataset.ic); });
+$('#hClear').innerHTML = icon('x');
+const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// Palabras que la gente usa para lo mismo: buscar «afiche» también encuentra pósteres, «slides» las presentaciones...
+const SYNONYMS = [['poster', 'afiche', 'cartel'], ['presentacion', 'diapositiva', 'slide', 'diapo', 'pitch'], ['historia', 'story', 'reel'], ['publicacion', 'post', 'instagram', 'redes'], ['documento', 'informe', 'a4', 'carta'], ['volante', 'flyer'], ['tarjeta', 'card']];
+const alts = w => { const g = SYNONYMS.find(g => g.some(x => x.startsWith(w) || w.startsWith(x))); return g && w.length >= 3 ? [w, ...g] : [w]; };
+const matches = (q, ...fields) => !q || fold(q).split(/\s+/).filter(Boolean).every(w => { const A = alts(w); return fields.some(f => { const F = fold(f); return A.some(a => F.includes(a)); }); });
+
+/* ---------- Biblioteca de este navegador (IndexedDB) ---------- */
+let libDb = null;
+function libOpen() {
+  if (!libDb) libDb = new Promise((res, rej) => { try { const r = indexedDB.open('canvi', 1); r.onupgradeneeded = () => r.result.createObjectStore('designs', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+  return libDb;
+}
+async function libTx(mode, fn) { const db = await libOpen(); return new Promise((res, rej) => { const tx = db.transaction('designs', mode); const rq = fn(tx.objectStore('designs')); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); }); }
+const libAll = () => libTx('readonly', st => st.getAll()).catch(() => []);
+const libPut = rec => libTx('readwrite', st => st.put(rec)).catch(() => {});
+const libDel = id => libTx('readwrite', st => st.delete(id)).catch(() => {});
+const newLocalId = () => 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let localId = lsGet('canvi.current') || newLocalId(); lsSet('canvi.current', localId);
+let libTimer = null, libPending = null;
+const libRecord = () => ({ id: localId, name: doc.name, w: doc.w, h: doc.h, pages: doc.pages.length, modified: new Date().toISOString(), doc: JSON.parse(JSON.stringify(doc)) });
+function libSaveSoon() { if (SERVER_ID || RENDER_MODE) return; clearTimeout(libTimer); libPending = libRecord; libTimer = setTimeout(libFlush, 700); }
+function libFlush() { clearTimeout(libTimer); if (!libPending) return Promise.resolve(); const rec = libPending(); libPending = null; return libPut(rec); }
+const _scheduleSaveHome = scheduleSave; scheduleSave = function () { _scheduleSaveHome(); libSaveSoon(); };
+window.addEventListener('pagehide', () => { if (libPending) libFlush(); });
+
+/* ---------- Estado de la portada ---------- */
+const hasServer = !window.LIENZO_ARTIFACT && /^https?:$/.test(location.protocol) && !RENDER_MODE;
+let serverOk = false, serverList = [], localList = [], homeView = 'home', homeQuery = '', hTplCat = 'Todas', hDesCat = 'Todos', hSort = 'recent', userTouched = !!SERVER_ID || !!lsGet('lienzo2.doc');
+const thumbCache = new Map();
+const presetOf = (w, h) => PRESETS.find(p => p.w === w && p.h === h);
+const kindOf = d => { const p = presetOf(d.width ?? d.w, d.height ?? d.h); return p ? p.cat : 'Otros'; };
+const FORMAT_COLORS = { Redes: '#e5399b', Documentos: '#5b4de8', Impresión: '#2bb3c0', Marca: '#f2a93b' };
+const rel = iso => { const s = (new Date(iso) - Date.now()) / 1000, f = new Intl.RelativeTimeFormat('es', { numeric: 'auto' }); for (const [u, k] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]) if (Math.abs(s) >= k) return f.format(Math.round(s / k), u); return 'hace un momento'; };
+const templateDoc = t => ({ name: t.id === 'blank' ? 'Sin título' : t.name, w: t.w, h: t.h, palette: t.pal.slice(), pages: t.pages().map(p => Object.assign(newPage(p.bg), { title: p.title, elements: p.elements })) });
+
+async function fetchServerList() {
+  if (!hasServer) return;
+  try { const r = await fetch('/api/designs', { cache: 'no-store' }); if (!r.ok) throw 0; serverList = await r.json(); serverOk = true; } catch (e) { serverOk = false; serverList = []; }
+}
+async function fetchLocalList() { localList = (await libAll()).map(r => ({ id: r.id, name: r.name, width: r.w, height: r.h, pages: r.pages, modified: r.modified, local: true })); }
+function allDesigns() {
+  const L = [...serverList.map(d => ({ ...d, local: false })), ...localList];
+  const q = homeQuery;
+  const out = L.filter(d => matches(q, d.name, kindOf(d), presetOf(d.width, d.height)?.name) && (hDesCat === 'Todos' || kindOf(d) === hDesCat));
+  return out.sort((a, b) => hSort === 'name' ? fold(a.name).localeCompare(fold(b.name)) : hSort === 'old' ? a.modified.localeCompare(b.modified) : b.modified.localeCompare(a.modified));
+}
+
+/* ---------- Miniaturas de diseños guardados ---------- */
+const fontsSettled = () => Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 2500))]);
+async function docThumb(d, maxW, maxH) {
+  migrate(d); const pg = d.pages[0]; if (!pg) return null;
+  const srcs = [];
+  pg.elements.forEach(el => { if (el.type === 'image' && el.src) srcs.push(el.src); if (el.type === 'graphic' && el.svg) srcs.push(iconSrc(el)); if (el.font) ensureFont(el.font, el.weight || 400); });
+  await Promise.all(srcs.map(src => new Promise(r => { let im = imgCache.get(src); if (!im) { im = new Image(); imgCache.set(src, im); im.src = src; } if (im.complete) return r(); im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); setTimeout(r, 4000); })));
+  await fontsSettled();
+  const saved = doc; doc = d; try { return thumbCanvas(pg, maxW, maxH, d.w, d.h); } finally { doc = saved; }
+}
+async function loadDesignDoc(d) {
+  if (d.local) { const all = await libTx('readonly', st => st.get(d.id)).catch(() => null); return all && all.doc; }
+  const r = await fetch('/api/designs/' + encodeURIComponent(d.id)); if (!r.ok) throw new Error(r.status); const x = await r.json(); delete x.__rev; return x;
+}
+const thumbIO = 'IntersectionObserver' in window ? new IntersectionObserver(ents => ents.forEach(en => { if (en.isIntersecting) { thumbIO.unobserve(en.target); en.target._load(); } }), { root: $('#hMain'), rootMargin: '300px' }) : null;
+function lazyThumb(box, key, make) {
+  const put = c => { box.innerHTML = ''; if (c) box.appendChild(c); };
+  const cached = thumbCache.get(key); if (cached) { put(cloneCanvas(cached)); return; }
+  box._load = async () => { try { const c = await make(); if (c) { thumbCache.set(key, c); put(cloneCanvas(c)); } } catch (e) { box.innerHTML = `<span class="hint">Sin vista previa</span>`; } };
+  if (thumbIO) thumbIO.observe(box); else box._load();
+}
+function cloneCanvas(c) { const n = document.createElement('canvas'); n.width = c.width; n.height = c.height; n.style.width = c.style.width; n.style.height = c.style.height; n.getContext('2d').drawImage(c, 0, 0); return n; }
+
+/* ---------- Pintar la portada ---------- */
+function renderHomeScreen() {
+  const q = homeQuery;
+  homeEl.querySelectorAll('.h-nav').forEach(b => b.classList.toggle('on', b.dataset.view === homeView));
+  homeEl.classList.toggle('compact', homeView !== 'home');
+  $('#hTitle').innerHTML = { home: '¿Qué vas a <em>diseñar</em> hoy?', designs: 'Tus <em>diseños</em>', templates: 'Parte de una <em>plantilla</em>' }[homeView];
+  $('#hClear').classList.toggle('hidden', !q);
+  // Formatos
+  const fmts = PRESETS.filter(p => p.w && matches(q, p.name, p.cat, `${p.w}x${p.h}`));
+  $('#hSecFormats').hidden = homeView !== 'home' || (!!q && !fmts.length);
+  $('#hFormats').innerHTML = fmts.map(p => { const k = 54 / Math.max(p.w, p.h); return `<button class="h-fmt" data-fmt="${p.id}"><span class="frame"><i style="width:${Math.round(p.w * k)}px;height:${Math.round(p.h * k)}px;--c1:${FORMAT_COLORS[p.cat] || '#656a7f'}"></i></span><span>${esc(p.name)}<small>${p.w} × ${p.h} px</small></span></button>`; }).join('')
+    + (q ? '' : `<button class="h-fmt" data-fmt="custom"><span class="frame"><i class="dashed" style="width:54px;height:40px"></i></span><span>Personalizado<small>tu medida</small></span></button>`);
+  // Tus diseños
+  const D = allDesigns(), total = serverList.length + localList.length;
+  $('#hNDes').textContent = total || ''; $('#hNTpl').textContent = TEMPLATES.length;
+  $('#hSecDesigns').hidden = homeView === 'templates';
+  $('#hDesCount').textContent = total ? (D.length === total ? `${total}` : `${D.length} de ${total}`) : '';
+  const cats = ['Todos', ...['Redes', 'Documentos', 'Impresión', 'Marca', 'Otros'].filter(c => [...serverList, ...localList].some(d => kindOf(d) === c))];
+  $('#hDesChips').innerHTML = cats.length > 2 ? cats.map(c => `<button class="chip ${c === hDesCat ? 'on' : ''}" data-dcat="${c}">${c}</button>`).join('') : '';
+  const limD = homeView === 'home' && !q ? 8 : 999;
+  $('#hDesMore').classList.toggle('hidden', !(homeView === 'home' && D.length > limD));
+  $('#hSort').classList.toggle('hidden', total < 2);
+  const dg = $('#hDesigns'); dg.innerHTML = '';
+  if (!D.length) {
+    dg.innerHTML = total ? `<div class="h-empty" style="grid-column:1/-1"><b>Ningún diseño coincide con «${esc(q)}»</b>Prueba con otra palabra o quita el filtro.</div>`
+      : `<div class="h-empty" style="grid-column:1/-1"><b>Aquí aparecerán tus diseños</b>Empieza con un formato o una plantilla${hasServer ? ', o pídele uno a Claude con <code>/canvi</code>' : ''}. Se guardan solos mientras editas.</div>`;
+  }
+  D.slice(0, limD).forEach(d => dg.appendChild(designCard(d)));
+  // Plantillas
+  const tcats = ['Todas', ...Array.from(new Set(TEMPLATES.map(t => t.cat)))];
+  const T = TEMPLATES.filter(t => (hTplCat === 'Todas' || t.cat === hTplCat) && matches(q, t.name, t.cat, presetOf(t.w, t.h)?.name));
+  $('#hSecTpl').hidden = homeView === 'designs' || (!!q && !T.length && homeView === 'home');
+  $('#hTplChips').innerHTML = tcats.map(c => `<button class="chip ${c === hTplCat ? 'on' : ''}" data-tcat="${c}">${c}</button>`).join('');
+  $('#hTplCount').textContent = T.length;
+  const limT = homeView === 'home' && !q ? 10 : 999;
+  $('#hTplMore').classList.toggle('hidden', !(homeView === 'home' && T.length > limT));
+  const tg = $('#hTpls'); tg.innerHTML = T.length ? '' : `<div class="h-empty" style="grid-column:1/-1"><b>No hay plantillas para «${esc(q)}»</b>Busca por tipo (póster, historia, presentación) o elige otra categoría.</div>`;
+  T.slice(0, limT).forEach(t => tg.appendChild(templateCard(t)));
+  // Seguir editando
+  const r = $('#hResume'); r.classList.toggle('hidden', !userTouched);
+  if (userTouched) { $('#hResumeN').textContent = doc.name; const t = $('#hResumeT'); t.innerHTML = ''; try { t.appendChild(thumbCanvas(doc.pages[pageIdx] || doc.pages[0], 44, 44)); } catch (e) {} }
+}
+function designCard(d) {
+  const p = presetOf(d.width, d.height), c = document.createElement('div'); c.className = 'h-card';
+  c.innerHTML = `<button class="th" title="Abrir ${esc(d.name)}"><span class="ph" style="--ar:${d.width}/${d.height}"></span></button>${d.local && serverOk ? '<span class="tag">En este navegador</span>' : ''}
+    <div class="meta"><div><span class="nm">${esc(d.name || 'Sin título')}</span><small>${esc(p ? p.name : `${d.width} × ${d.height}`)}${d.pages > 1 ? ` · ${d.pages} páginas` : ''} · ${rel(d.modified)}</small></div><button class="dots" aria-label="Más opciones de ${esc(d.name)}">${icon('more')}</button></div>`;
+  const th = c.querySelector('.th');
+  lazyThumb(th, (d.local ? 'l:' : 's:') + d.id + '@' + d.modified, async () => docThumb(await loadDesignDoc(d), 260, 170));
+  th.onclick = () => openDesign(d);
+  c.querySelector('.dots').onclick = e => { e.stopPropagation(); designMenu(d, e.currentTarget, c); };
+  return c;
+}
+function templateCard(t) {
+  const c = document.createElement('div'); c.className = 'h-card h-tpl';
+  c.innerHTML = `<button class="th" title="Usar la plantilla ${esc(t.name)}"><span class="ph" style="--ar:${t.w}/${t.h}"></span></button><span class="btn primary use">Usar plantilla</span>
+    <div class="meta"><div><span class="nm">${esc(t.name)}</span><small>${esc(t.cat)} · ${t.w} × ${t.h}</small></div></div>`;
+  const th = c.querySelector('.th');
+  lazyThumb(th, 't:' + t.id, async () => { const d = templateDoc(t); return docThumb(d, 240, 160); });
+  th.onclick = () => startDesign(templateDoc(t), 'Plantilla lista: cámbiale lo que quieras.');
+  return c;
+}
+function renderFan() {
+  const fan = $('#hFan'); if (!fan || fan.childElementCount) return;
+  const want = ['Redes', 'Presentaciones', 'Impresión', 'Documentos', 'Eventos', 'Marketing'];
+  const picks = want.map(c => TEMPLATES.find(t => t.cat === c && t.id !== 'blank')).filter(Boolean).slice(0, 5);
+  const pos = [[-150, 18, -11], [-75, -8, -5], [0, -18, 1], [78, -4, 6], [150, 20, 12]];
+  picks.forEach((t, i) => {
+    const b = document.createElement('button'); b.title = 'Usar ' + t.name; b.setAttribute('aria-label', 'Usar la plantilla ' + t.name);
+    b.style.setProperty('--x', pos[i][0] + 'px'); b.style.setProperty('--y', pos[i][1] + 'px'); b.style.setProperty('--r', pos[i][2] + 'deg'); b.style.zIndex = i === 2 ? 3 : i === 1 || i === 3 ? 2 : 1;
+    try { b.appendChild(thumbCanvas(templateDoc(t).pages[0], 150, 170, t.w, t.h)); } catch (e) { return; }
+    b.onclick = () => startDesign(templateDoc(t), 'Plantilla lista: cámbiale lo que quieras.');
+    fan.appendChild(b);
+  });
+}
+
+/* ---------- Acciones ---------- */
+function resetEditorWith(d) { migrate(d); doc = d; pageIdx = 0; sel = []; editing = null; history = [snapshot()]; future = []; updateUndo(); renderAll(); requestAnimationFrame(() => { fitZoom(); render(); }); }
+async function startDesign(d, msg) {
+  if (hasServer && !serverOk) await fetchServerList();
+  if (serverOk) {
+    try { const r = await fetch('/api/designs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); if (!r.ok) throw new Error(r.status); const { id } = await r.json(); location.href = '/editor.html?design=' + encodeURIComponent(id); return; }
+    catch (e) { if (SERVER_ID) { toast('No se pudo crear el diseño en la carpeta de Canvi.'); return; } toast('No se pudo guardar en la carpeta de Canvi; queda en este navegador.'); }
+  }
+  if (SERVER_ID) { location.href = '/editor.html'; return; }
+  await libFlush(); localId = newLocalId(); lsSet('canvi.current', localId);
+  resetEditorWith(d); scheduleSave(); userTouched = true; closeHome(); toast(msg || 'Diseño nuevo listo.');
+  if (!isMobile()) openTab('tpl');
+}
+async function openDesign(d) {
+  if (!d.local) { if (SERVER_ID === d.id) { closeHome(); return; } location.href = '/editor.html?design=' + encodeURIComponent(d.id); return; }
+  if (SERVER_ID) { location.href = '/editor.html?local=' + encodeURIComponent(d.id); return; }
+  if (d.id === localId) { closeHome(); return; }
+  const x = await loadDesignDoc(d); if (!x) { toast('No se encontró ese diseño en este navegador.'); return; }
+  await libFlush(); localId = d.id; lsSet('canvi.current', localId); resetEditorWith(x); lsSet('lienzo2.doc', JSON.stringify(doc));
+  $('#saveState').textContent = 'Abierto desde este navegador'; userTouched = true; closeHome();
+}
+async function duplicateDesign(d) {
+  if (!d.local) { const r = await fetch(`/api/designs/${encodeURIComponent(d.id)}/duplicate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); if (!r.ok) return toast('No se pudo duplicar.'); }
+  else { const x = await loadDesignDoc(d); if (!x) return; x.name = `${x.name} (copia)`; await libPut({ id: newLocalId(), name: x.name, w: x.w, h: x.h, pages: x.pages.length, modified: new Date().toISOString(), doc: x }); }
+  toast('Copia creada.'); refreshHome();
+}
+async function renameDesign(d, card) {
+  const nm = card.querySelector('.nm'), inp = document.createElement('input'); inp.className = 'rn'; inp.value = d.name || ''; inp.setAttribute('aria-label', 'Nombre del diseño'); nm.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = async ok => {
+    if (done) return; done = true; const v = inp.value.trim();
+    if (!ok || !v || v === d.name) { renderHomeScreen(); return; }
+    if (!d.local) { const x = await loadDesignDoc(d); x.name = v; await fetch('/api/designs/' + encodeURIComponent(d.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x) }); if (SERVER_ID === d.id) { doc.name = v; $('#docName').value = v; } }
+    else if (d.id === localId) { doc.name = v; $('#docName').value = v; commit(); await libFlush(); }
+    else { const x = await loadDesignDoc(d); x.name = v; await libPut({ id: d.id, name: v, w: x.w, h: x.h, pages: x.pages.length, modified: new Date().toISOString(), doc: x }); }
+    toast('Nombre cambiado.'); refreshHome();
+  };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+}
+async function deleteDesign(d) {
+  const ask = d.local ? `¿Borrar «${d.name}» de este navegador? No se puede deshacer.` : `¿Mover «${d.name}» a la papelera de Canvi? El archivo queda en la carpeta trash.`;
+  if (!confirm(ask)) return;
+  if (!d.local) { const r = await fetch('/api/designs/' + encodeURIComponent(d.id), { method: 'DELETE' }); if (!r.ok) return toast('No se pudo mover a la papelera.'); if (SERVER_ID === d.id) { location.href = '/editor.html'; return; } }
+  else {
+    await libDel(d.id);
+    if (d.id === localId) { libPending = null; clearTimeout(libTimer); localId = newLocalId(); lsSet('canvi.current', localId); try { localStorage.removeItem('lienzo2.doc'); } catch (e) {} resetEditorWith(newDoc(1080, 1080)); userTouched = false; }
+  }
+  toast(d.local ? 'Diseño borrado.' : 'Diseño movido a la papelera.'); refreshHome();
+}
+const hMenu = document.createElement('div'); hMenu.className = 'popover menu h-menu'; document.body.appendChild(hMenu);
+function designMenu(d, btn, card) {
+  const item = (a, ic, label, cls) => `<button data-a="${a}" class="${cls || ''}">${icon(ic)}<span>${label}</span></button>`;
+  hMenu.innerHTML = item('open', 'open', 'Abrir') + item('dup', 'duplicate', 'Duplicar') + item('ren', 'pencil', 'Cambiar nombre') + '<hr>' + item('del', 'trash', d.local ? 'Borrar' : 'Mover a la papelera', 'danger');
+  hMenu.classList.add('open'); const r = btn.getBoundingClientRect();
+  hMenu.style.left = Math.max(8, Math.min(r.right - hMenu.offsetWidth, innerWidth - hMenu.offsetWidth - 8)) + 'px';
+  hMenu.style.top = (r.bottom + hMenu.offsetHeight + 8 > innerHeight ? r.top - hMenu.offsetHeight - 4 : r.bottom + 4) + 'px';
+  hMenu.querySelector('button').focus();
+  hMenu.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { hMenu.classList.remove('open'); ({ open: () => openDesign(d), dup: () => duplicateDesign(d), ren: () => renameDesign(d, card), del: () => deleteDesign(d) })[b.dataset.a](); });
+}
+document.addEventListener('pointerdown', e => { if (hMenu.classList.contains('open') && !hMenu.contains(e.target)) hMenu.classList.remove('open'); });
+
+/* ---------- Abrir y cerrar ---------- */
+async function refreshHome() { await Promise.all([fetchServerList(), fetchLocalList()]); renderHomeScreen(); }
+function openHome(view, focusFormats) {
+  homeView = view || 'home'; closeMenu(); hMenu.classList.remove('open'); if (popover) popover.classList.remove('open');
+  if (editing) finishEdit();
+  homeEl.classList.add('open'); renderFan(); renderHomeScreen(); refreshHome();
+  if (focusFormats) requestAnimationFrame(() => $('#hSecFormats').scrollIntoView({ block: 'start' }));
+  else $('#hMain').scrollTop = 0;
+  if (!isMobile()) setTimeout(() => $('#hSearch').focus({ preventScroll: true }), 60);
+}
+function closeHome() { homeEl.classList.remove('open'); hMenu.classList.remove('open'); requestAnimationFrame(() => { fitZoom(); render(); }); }
+const homeIsOpen = () => homeEl.classList.contains('open');
+
+homeEl.querySelectorAll('.h-nav').forEach(b => b.onclick = () => { homeView = b.dataset.view; renderHomeScreen(); $('#hMain').scrollTop = 0; });
+$('#hDesMore').onclick = () => { homeView = 'designs'; renderHomeScreen(); $('#hMain').scrollTop = 0; };
+$('#hTplMore').onclick = () => { homeView = 'templates'; renderHomeScreen(); $('#hMain').scrollTop = 0; };
+$('#hNew').onclick = () => { homeView = 'home'; homeQuery = ''; $('#hSearch').value = ''; renderHomeScreen(); $('#hSecFormats').scrollIntoView({ block: 'start' }); };
+$('#hResume').onclick = closeHome;
+let hSearchT = null;
+$('#hSearch').addEventListener('input', e => { clearTimeout(hSearchT); hSearchT = setTimeout(() => { homeQuery = e.target.value.trim(); renderHomeScreen(); }, 120); });
+$('#hSearchForm').addEventListener('submit', e => { e.preventDefault(); clearTimeout(hSearchT); homeQuery = $('#hSearch').value.trim(); renderHomeScreen(); const first = homeEl.querySelector('.h-sec:not([hidden]) .h-fmt, .h-sec:not([hidden]) .h-card .th'); if (first && homeQuery) first.focus(); });
+$('#hClear').onclick = () => { $('#hSearch').value = ''; homeQuery = ''; renderHomeScreen(); $('#hSearch').focus(); };
+$('#hSort').onchange = e => { hSort = e.target.value; renderHomeScreen(); };
+$('#hDesChips').addEventListener('click', e => { const b = e.target.closest('[data-dcat]'); if (b) { hDesCat = b.dataset.dcat; renderHomeScreen(); } });
+$('#hTplChips').addEventListener('click', e => { const b = e.target.closest('[data-tcat]'); if (b) { hTplCat = b.dataset.tcat; renderHomeScreen(); } });
+$('#hFormats').addEventListener('click', e => {
+  const b = e.target.closest('[data-fmt]'); if (!b) return;
+  if (b.dataset.fmt === 'custom') { $('#hCustom').classList.toggle('hidden'); if (!$('#hCustom').classList.contains('hidden')) $('#hCw').focus(); return; }
+  const p = PRESETS.find(x => x.id === b.dataset.fmt); startDesign(newDoc(p.w, p.h, p.name), `${p.name} en blanco: ${p.w} × ${p.h} px.`);
+});
+$('#hCgo').onclick = () => { const w = clamp(Math.round(+$('#hCw').value || 0), 50, 8000), h = clamp(Math.round(+$('#hCh').value || 0), 50, 8000); startDesign(newDoc(w, h, 'Sin título'), `Diseño de ${w} × ${h} px.`); };
+// Con la portada abierta, los atajos del editor (Supr, Ctrl+Z, pegar...) no deben tocar el diseño de atrás.
+['keydown', 'paste'].forEach(t => {
+  homeEl.addEventListener(t, e => { if (t === 'keydown' && e.key === 'Escape' && userTouched && !e.target.matches('input.rn')) { e.preventDefault(); closeHome(); } e.stopPropagation(); });
+  document.addEventListener(t, e => { if (homeIsOpen() && !homeEl.contains(e.target) && !hMenu.contains(e.target)) e.stopPropagation(); }, true);
+});
+hMenu.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') hMenu.classList.remove('open'); });
+
+/* ---------- Barra superior: Inicio ---------- */
+(function topbarHome() {
+  const brand = document.querySelector('.top .brand'), b = document.createElement('button');
+  b.className = 'brand btnlike'; b.id = 'brandHome'; b.title = 'Inicio: tus diseños y plantillas'; b.innerHTML = brand.innerHTML; brand.replaceWith(b);
+  b.onclick = () => openHome('home');
+  const hb = $('#homeBtn'); hb.innerHTML = icon('plusS') + '<span>Crear diseño</span>'; hb.onclick = () => openHome('home', true);
+})();
+
+/* ---------- Arranque ---------- */
+function hideSplash(delay) { setTimeout(() => { if (!splashEl.isConnected) return; splashEl.classList.add('done'); setTimeout(() => splashEl.remove(), 400); }, delay || 0); }
+setTimeout(hideSplash, 4000); // red de seguridad: la pantalla de carga nunca se queda puesta
+(async function bootHome() {
+  if (RENDER_MODE) { splashEl.remove(); homeEl.remove(); return; }
+  const t0 = performance.now(), params = new URLSearchParams(location.search);
+  // Diseño local de antes de la biblioteca: lo guarda como el primero de "tus diseños".
+  const old = lsGet('lienzo2.doc');
+  if (old && !SERVER_ID) { const known = await libAll(); if (!known.some(r => r.id === localId)) { libPending = libRecord; await libFlush(); } }
+  const want = params.get('local');
+  if (want && !SERVER_ID) { await fetchLocalList(); const d = localList.find(x => x.id === want); if (d) await openDesign(d); window.history.replaceState(null, '', location.pathname); }
+  else if (!SERVER_ID && !params.has('editor')) openHome('home');
+  await Promise.race([fontsSettled(), new Promise(r => setTimeout(r, 1200))]);
+  hideSplash(Math.max(0, 450 - (performance.now() - t0)));
+  if (homeIsOpen()) { $('#hFan').innerHTML = ''; renderFan(); thumbCache.clear(); renderHomeScreen(); }
+})();
 
 </script>
 </body>

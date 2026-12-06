@@ -65,6 +65,10 @@ Tables wrap long text, size their columns to the content (or to `colW`), right-a
 
 The editor's Elements tab searches Iconify icons and its font picker searches the whole Google Fonts and Fontsource catalogue. The editor has a Visuals tab (type one idea per line, pick one of the suggested diagrams) and a design review, and the template gallery includes three formal 11-slide decks (`formal-inst`, `formal-tinta`, `formal-pizarra`). The plugin ships the `canvi-presentaciones` skill, a method for formal decks that do not look machine-made.
 
+## Home screen
+
+Opening the editor without a design (`http://127.0.0.1:8787/`, the desktop app, or `editor/canvi.html` straight from disk) shows a home screen: blank formats (post, story, slide, A4, poster...), **Your designs** with thumbnails and **Templates** by category, all filtered by one search box that ignores accents and knows common synonyms (afiche/póster, slides/presentación, story/historia). Each design has a menu to open, duplicate, rename or delete it. When the server is running, your designs are the files in `designs/` (the ones Claude makes included), new ones are saved there too, and delete moves them to `trash/`; without the server they live in the browser (IndexedDB). The Canvi logo in the editor's top bar goes back to it. A design opened with `?design=ID` (what `open_editor` does) skips it.
+
 ## Use it as a desktop app (no Claude needed)
 
 `node server.mjs --app` opens the editor in its own Chrome/Edge app window, with the same designs folder, and quits when you close the window. Opening it again while it runs only adds a window.
